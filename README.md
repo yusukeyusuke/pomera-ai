@@ -55,3 +55,5 @@ bash battery-bar/deploy.sh user@host
 - [スマホ経由の通信試験（Bluetooth PAN）](pan/README.md)
 
 - [サスペンド復帰時の NetworkManager 対策](resume/README.md)
+
+- [Tailscale で別の端末に接続する準備](tailscale/README.md)

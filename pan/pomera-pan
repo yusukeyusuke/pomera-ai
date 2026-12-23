@@ -1,0 +1,45 @@
+#!/bin/bash
+# Connect a paired phone as a Bluetooth PAN network access point.
+set -eu
+export LC_ALL=C
+profile="pomera-pan-${2:-iphone}"
+case ${2:-iphone} in iphone|android) ;; *) echo "Choose iphone or android" >&2; exit 2;; esac
+nm() {
+    if [[ $(nmcli -t -f PERMISSION,VALUE general permissions | grep '^org.freedesktop.NetworkManager.network-control:' || :) == *:yes ]]; then
+        nmcli "$@"
+    else
+        sudo nmcli "$@"
+    fi
+}
+case ${1:-status} in
+  setup)
+    address=${3:-}
+    [[ $address =~ ^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$ ]] || { echo 'Specify a paired Bluetooth address.' >&2; exit 2; }
+    info=$(bluetoothctl info "$address")
+    grep -q 'Paired: yes' <<< "$info" || { echo 'Pair the phone first.' >&2; exit 1; }
+    if nmcli con show "$profile" >/dev/null 2>&1; then
+        echo "Profile already exists: $profile" >&2
+        exit 1
+    fi
+    nm con add type bluetooth con-name "$profile" ifname '*' bluetooth.type panu \
+        bluetooth.bdaddr "$address" connection.autoconnect no \
+        ipv4.method auto ipv4.route-metric 2100 ipv6.method auto ipv6.route-metric 2100
+    ;;
+  up) nm --wait 40 con up id "$profile" ;;
+  down) nm con down id "$profile" ;;
+  status) nmcli -f DEVICE,TYPE,STATE,CONNECTION device status ;;
+  test)
+    dev=$(nmcli -g GENERAL.DEVICES con show "$profile")
+    [[ $dev =~ ^bnep[0-9]+$ ]] || { echo 'No active PAN interface.' >&2; exit 1; }
+    python3 - "$dev" <<'PY'
+import socket, sys
+dev = sys.argv[1]
+with socket.socket() as sock:
+    sock.settimeout(10)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, dev.encode())
+    sock.connect(("1.1.1.1", 443))
+    print(dev, "TCP 1.1.1.1:443 OK")
+PY
+    ;;
+  *) echo 'Usage: pomera-pan setup|up|test|down|status [iphone|android] [address]' >&2; exit 2 ;;
+esac

@@ -47,3 +47,7 @@ bash battery-bar/deploy.sh user@host
 ## ライセンス
 
 本リポジトリで作成したスクリプト、設定、ドキュメントには [MIT License](LICENSE) を適用します。リンク先の記事、SDカードイメージ、同梱ソフトウェアにはそれぞれの権利者の利用条件が適用されます。
+
+## 関連手順
+
+- [スマホ経由の通信試験（Bluetooth PAN）](pan/README.md)

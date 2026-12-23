@@ -1,0 +1,13 @@
+*.img
+*.zip
+*.ext4
+*.gz
+/ckbcomp
+/map.acm
+/new.map
+/image.sha256
+/write-dm250.ps1
+.env*
+*.pem
+*.key
+*.before*

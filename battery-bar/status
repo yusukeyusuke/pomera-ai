@@ -1,0 +1,20 @@
+#!/bin/sh
+/usr/local/bin/battery --details 2>/dev/null | awk '
+$1=="capacity:" && $2 ~ /^[0-9]+$/ { level=$2 }
+$1=="status:" { state=$2 }
+$1=="current_now:" && $2 ~ /^-?[0-9]+$/ { current=($2<0 ? -$2 : $2) }
+$1=="charge_now:" && $2 ~ /^[0-9]+$/ { charge=$2 }
+$1=="charge_full:" && $2 ~ /^[0-9]+$/ { full=$2 }
+END {
+    if (level == "") { print "BAT --%"; exit }
+    label = state=="Charging" ? "CHG" : state=="Full" ? "FULL" : "BAT"
+    printf "%s %d%%", label, level
+    if (state=="Charging" || state=="Discharging") {
+        remaining = state=="Charging" ? full-charge : charge
+        if (charge != "" && current>0 && remaining>0) {
+            minutes=int(60*remaining/current+0.5)
+            printf " ~%dh%02dm", int(minutes/60), minutes%60
+        } else printf " --"
+    }
+    print ""
+}'

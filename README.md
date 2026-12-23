@@ -43,3 +43,7 @@ bash battery-bar/deploy.sh user@host
 - FULL は満充電。推定できない場合は時間を省略するか -- を表示する。
 
 元に戻すには ~/.bashrc の「# pomera-battery」から「# end pomera-battery」までを削除してログインし直す。導入前の控えは ~/.config/pomera-battery/bashrc.before にある。
+
+## ライセンス
+
+本リポジトリで作成したスクリプト、設定、ドキュメントには [MIT License](LICENSE) を適用します。リンク先の記事、SDカードイメージ、同梱ソフトウェアにはそれぞれの権利者の利用条件が適用されます。

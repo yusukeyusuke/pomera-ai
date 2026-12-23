@@ -1,5 +1,6 @@
 # pomera-ai
 
+[機能・検証項目一覧（①〜㉛）](ROADMAP.md)
 ポメラ DM250（日本版）を Debian 13 の日本語ターミナルとして使うための設定と[変更履歴](CHANGELOG.md)。AI CLI は接続先のPCで使う想定。
 
 ## SDカードと入力設定

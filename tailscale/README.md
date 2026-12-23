@@ -6,6 +6,10 @@ DM250 の Debian 13（armhf）と /dev/net/tun が前提。[公式リポジト�
 
 [DNS 設定](https://tailscale.com/docs/reference/tailscale-cli/up) は既存のものを維持するため --accept-dns=false で起動する。接続先は Tailscale IPv4 アドレスを指定する。新規にサブネットルートや出口ノードを公開しない。
 
+## Tailscale 上の端末名
+
+本体のホスト名を維持したまま変更する場合は、認証後に `sudo tailscale set --hostname=my-pomera` を実行する。my-pomera は希望の名前に置き換える。変更後は `tailscale status` と `hostname` で確認する。
+
 ## 確認
 
 DEST_IP に接続先の Tailscale IPv4 アドレスを設定する。
@@ -18,7 +22,7 @@ tailscale ping --c 3 "$DEST_IP"
 
 ping は端末間の疎通確認。シェルを利用する場合は接続先で SSH サーバーとアクセス許可が別途必要。mosh は SSH に加え UDP 通信も必要になる。携帯回線に切り替えた後も同じ Tailscale IP を使う。
 
-一時切断は `sudo tailscale down`、再開は `sudo tailscale up --accept-dns=false`。端末の登録解除時は `sudo tailscale logout` を実行して管理画面でも端末を確認する。SD カードには端末の認証情報が残るため、認証後のディスクイメージを共有しない。
+一時切断は `sudo tailscale down`、既存の設定での再開は `sudo tailscale up`。端末の登録解除時は `sudo tailscale logout` を実行して管理画面でも端末を確認する。SD カードには端末の認証情報が残るため、認証後のディスクイメージを共有しない。
 
 ## iptables に候補がない場合
 

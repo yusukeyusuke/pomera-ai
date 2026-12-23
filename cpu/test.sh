@@ -29,3 +29,26 @@ check normal 1200000
 echo 408000 > scaling_min_freq
 if sh cpu eco 2>/dev/null; then exit 1; fi
 test "$(cat scaling_max_freq)" = 1200000
+
+# Model a policy whose write is accepted before the new limit is visible.
+echo 216000 > scaling_min_freq
+sed 's/ > scaling_max_freq$/ > request/' cpu > delayed
+cat > sleep <<'MOCK'
+#!/bin/sh
+echo tick >> ticks
+if [ "$(wc -l < ticks)" -eq 3 ] && [ "${STUCK:-0}" = 0 ]; then
+    cp request scaling_max_freq
+fi
+MOCK
+chmod +x sleep
+export PATH="$d:$PATH"
+for mode in eco normal; do
+    : > ticks
+    sh delayed "$mode"
+    test "$(wc -l < ticks)" -eq 3
+    cmp request scaling_max_freq
+done
+: > ticks
+if STUCK=1 sh delayed toggle 2>error; then exit 1; fi
+test "$(wc -l < ticks)" -eq 20
+grep -q 'requested 216000 kHz, observed 1200000 kHz' error

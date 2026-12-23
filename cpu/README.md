@@ -26,6 +26,10 @@ cpu normal
 
 再度有効にするには `sudo systemctl enable --now pomera-cpu.service`。切り替えの模擬試験は `sh cpu/test.sh` で実行する。
 
+## CPU 上限の反映待ち
+
+旧版で `CPU limit differs from requested value` が出たときは、まず `cpu` の max を確認する。更新版では上限を一度だけ書き、0.1秒間隔で最大20回再確認する。タイムアウト時は要求値と観測値を kHz で表示する。更新は初回と同じ導入コマンドで行う。
+
 ## 起動時にエラーが出た場合
 
 サービスは失敗時に2秒後に再試行する。初回のエラーが表示されても、まず次のコマンドで最終結果を確認する。

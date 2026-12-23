@@ -25,8 +25,15 @@ case "$command" in
         if [ "$command" = eco ]; then target=$eco; else target=$original; fi
         grep -qw "$target" scaling_available_frequencies || fail 'Unsupported frequency'
         printf '%s\n' "$target" > scaling_max_freq
-        read -r maximum < scaling_max_freq
-        [ "$maximum" = "$target" ] || fail 'CPU limit differs from requested value'
+        # The policy can still report the previous limit just after a write.
+        retries=20
+        while :; do
+            read -r maximum < scaling_max_freq
+            [ "$maximum" = "$target" ] && break
+            [ "$retries" -gt 0 ] || fail "CPU limit timeout: requested ${target} kHz, observed ${maximum} kHz"
+            sleep 0.1
+            retries=$((retries - 1))
+        done
         ;;
     *) echo 'Usage: cpu [status|eco|normal|toggle]' >&2; exit 2 ;;
 esac

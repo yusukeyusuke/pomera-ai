@@ -1,0 +1,32 @@
+#!/bin/bash
+# pomera-ai PAN helper
+set -eu
+dir=$(dirname "$0")
+case ${1:-status} in
+  status) exec "$dir/bt" ;;
+  mobile)
+    phone=${2:-iphone}
+    "$dir/bt" up "$phone"
+    "$dir/bt" test "$phone"
+    # Switching off Wi-Fi also drops any SSH connection using it.
+    if [[ $(wifi_power status) == on ]]; then sudo wifi_power off; fi
+    ;;
+  home)
+    sudo wifi_power on
+    for attempt in {1..30}; do
+        if ip -4 route show default dev wlan0 | grep -q '^default'; then
+            "$dir/pomera-pan" wifi-test
+            for phone in iphone android; do
+                if "$dir/pomera-pan" active "$phone" >/dev/null 2>&1; then
+                    "$dir/bt" down "$phone"
+                fi
+            done
+            exit 0
+        fi
+        sleep 1
+    done
+    echo 'Wi-Fi unavailable. PAN unchanged.' >&2
+    exit 1
+    ;;
+  *) echo 'net [home|mobile [iphone|android]]' >&2; exit 2 ;;
+esac

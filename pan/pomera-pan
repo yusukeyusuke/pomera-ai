@@ -6,7 +6,7 @@ profile="pomera-pan-${2:-iphone}"
 case ${2:-iphone} in iphone|android) ;; *) echo "Choose iphone or android" >&2; exit 2;; esac
 binding="${XDG_CONFIG_HOME:-$HOME/.config}/pomera-pan/${2:-iphone}"
 selector=id
-if [[ ${1:-} != setup && -f $binding ]]; then
+if [[ ${1:-} =~ ^(up|down|test|active)$ && -f $binding ]]; then
     read -r profile < "$binding"
     selector=uuid
     [[ $(nmcli -g bluetooth.type con show uuid "$profile") == panu ]] || exit 1
@@ -45,9 +45,14 @@ case ${1:-status} in
   up) nm --wait 40 con up "$selector" "$profile" ;;
   down) nm con down "$selector" "$profile" ;;
   status) nmcli -f DEVICE,TYPE,STATE,CONNECTION device status ;;
-  test)
-    dev=$(nmcli -g GENERAL.IP-IFACE con show "$selector" "$profile")
-    [[ $dev =~ ^bnep[0-9]+$ ]] || { echo 'No active PAN interface.' >&2; exit 1; }
+  test|active|wifi-test)
+    if [[ $1 == wifi-test ]]; then
+        dev=wlan0
+    else
+        dev=$(nmcli -g GENERAL.IP-IFACE con show "$selector" "$profile")
+        [[ $dev =~ ^bnep[0-9]+$ ]] || { echo 'No active PAN interface.' >&2; exit 1; }
+        if [[ $1 == active ]]; then echo "$dev"; exit 0; fi
+    fi
     python3 - "$dev" <<'PY'
 import socket, sys
 dev = sys.argv[1]

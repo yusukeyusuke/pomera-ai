@@ -1,0 +1,51 @@
+#!/bin/bash
+# pomera-ai PAN helper
+set -eu
+pan=$(dirname "$0")/pomera-pan
+phone=${2:-iphone}
+case "$phone" in iphone|android) ;; *) echo 'Choose iphone or android' >&2; exit 2;; esac
+power_on() {
+    if [[ $(bluetooth_power status) != on ]]; then sudo bluetooth_power on; fi
+    if ! bluetoothctl show | grep -q 'Powered: yes'; then bluetoothctl power on; fi
+}
+case ${1:-status} in
+  status)
+    echo "Bluetooth: $(bluetooth_power status)   Wi-Fi: $(wifi_power status)"
+    nmcli -f TYPE,STATE,CONNECTION device status
+    ip -4 route get 1.1.1.1 2>/dev/null | awk '/ dev / {print "IPv4: " $0; exit}'
+    ;;
+  on) power_on ;;
+  off) sudo bluetooth_power off ;;
+  list) bluetoothctl devices Paired ;;
+  up)
+    power_on
+    if ! "$pan" active "$phone" >/dev/null; then "$pan" up "$phone"; fi
+    ;;
+  down|test) "$pan" "$1" "$phone" ;;
+  add)
+    power_on
+    if [[ -z ${2:-} ]]; then
+        select phone in iphone android; do [[ -n $phone ]] && break; done
+        [[ -n $phone ]] || exit 1
+    fi
+    read -rp 'New pairing? [y/N] ' answer
+    if [[ $answer == [yY] ]]; then
+        echo 'スマホからポメラを選択。番号が一致したら yes で承認し、ペアリング後に quit を入力してください。'
+        trap 'bluetoothctl discoverable off >/dev/null' EXIT
+        bluetoothctl discoverable on
+        bluetoothctl --agent DisplayYesNo
+        bluetoothctl discoverable off
+        trap - EXIT
+    fi
+    mapfile -t devices < <(bluetoothctl devices Paired)
+    (("${#devices[@]}")) || { echo 'No paired devices.' >&2; exit 1; }
+    select device in "${devices[@]}"; do
+        [[ -n $device ]] || continue
+        read -r _ address _ <<< "$device"
+        "$pan" setup "$phone" "$address"
+        exit 0
+    done
+    exit 1
+    ;;
+  *) echo 'bt [status|list|on|off|add|up|down|test] [iphone|android]' >&2; exit 2 ;;
+esac

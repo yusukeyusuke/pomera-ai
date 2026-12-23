@@ -6,7 +6,26 @@ Bluetooth Classic の PAN を使う。BLE 専用の通信やスマホアプリ�
 
 - [iPhone](https://support.apple.com/ja-jp/111785) は「設定 → インターネット共有 → ほかの人の接続を許可」をオンにして「設定 → Bluetooth」を開いておく。
 - [Android](https://support.google.com/android/answer/9059108?hl=ja) は Bluetooth テザリングをオンにし、新しいデバイスとのペア設定画面を開く。
-- ポメラでは BlueZ、NetworkManager の Bluetooth プラグイン、BNEP、Python 3 が必要。ポメラでリポジトリのルートから `install -Dm755 pan/pomera-pan ~/.local/bin/pomera-pan` を実行する。
+- ポメラでは BlueZ、NetworkManager の Bluetooth プラグイン、BNEP、Python 3 が必要。ポメラでリポジトリのルートから `bash pan/install.sh` を実行する。
+
+## 日常の操作
+
+導入後は新しいシェルを開くか、`source ~/.bashrc` を実行する。標準の登録先は iphone。Android を使うときは `bt up android` のように指定する。
+
+| 操作 | 内容 |
+| --- | --- |
+| `bt` または `net` | 無線の電源、接続状態、IPv4 の経路 |
+| `bt on` / `bt off` | Bluetooth 本体の電源。off は他の Bluetooth 機器も切断する |
+| `bt list` | ペアリング済み機器一覧 |
+| `bt add` | iphone / android を選択し、ペアリング済み一覧から登録。新規なら y を入力し、スマホ側から接続して番号を確認後に承認し、quit で一覧へ戻る |
+| `bt up` / `bt down` | PAN の接続 / 切断。Wi-Fi は変更しない |
+| `bt test` | PAN 経由で TCP 接続を確認 |
+| `net mobile` / `net mobile android` | 指定した PAN の疎通確認後に Wi-Fi 電源を切る |
+| `net home` | Wi-Fi をオンにして保存済みネットワークへの接続を待ち、疎通後に登録した PAN を切断。Bluetooth 本体は維持する |
+
+切り替えは本体で実行する。SSH が切れる場合がある。home は特定の SSID に固定しない。切り替え先から 1.1.1.1:443 への TCP 接続に失敗したら元の回線の切断は行わない。両方がオンのままになる場合がある。既存の SSH セッションや DNS の継続は保証しない。
+
+模擬試験はリポジトリのルートで `bash pan/test.sh`。短縮コマンドを外す場合は ~/.local/bin の bt と net を削除し、必要なら pomera-pan.before-shortcuts を元の名前に戻す。~/.bashrc の「# pomera-ai user commands」から直後の esac までが追加分。
 
 ## 初回ペアリング
 

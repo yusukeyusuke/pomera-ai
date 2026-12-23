@@ -58,3 +58,5 @@ bash battery-bar/deploy.sh user@host
 - [サスペンド復帰時の NetworkManager 対策](resume/README.md)
 
 - [Tailscale で別の端末に接続する準備](tailscale/README.md)
+
+- [CPUの216MHz制限と通常モードの切り替え](cpu/README.md)

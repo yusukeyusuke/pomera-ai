@@ -1,0 +1,36 @@
+#!/bin/sh
+set -eu
+policy=/sys/devices/system/cpu/cpufreq/policy0
+saved=/etc/pomera-cpu-max-khz
+eco=216000
+fail() { echo "$*" >&2; exit 1; }
+cd "$policy"
+read -r maximum < scaling_max_freq
+command=${1:-status}
+case "$command" in
+    status) ;;
+    eco|normal|toggle)
+        if [ "$(id -u)" != 0 ]; then
+            exec sudo /usr/local/bin/cpu "$command"
+        fi
+        tr '\000' '\n' </proc/device-tree/compatible | grep -qx kingjim,pomera-dm250 || fail 'Not DM250'
+        read -r original < "$saved"
+        case "$original" in ''|*[!0-9]*) fail 'Invalid saved maximum';; esac
+        [ "$original" -gt "$eco" ] || fail 'Invalid saved maximum'
+        read -r minimum < scaling_min_freq
+        [ "$minimum" = "$eco" ] || fail 'Unexpected CPU minimum'
+        if [ "$command" = toggle ]; then
+            if [ "$maximum" = "$eco" ]; then command=normal; else command=eco; fi
+        fi
+        if [ "$command" = eco ]; then target=$eco; else target=$original; fi
+        grep -qw "$target" scaling_available_frequencies || fail 'Unsupported frequency'
+        printf '%s\n' "$target" > scaling_max_freq
+        read -r maximum < scaling_max_freq
+        [ "$maximum" = "$target" ] || fail 'CPU limit differs from requested value'
+        ;;
+    *) echo 'Usage: cpu [status|eco|normal|toggle]' >&2; exit 2 ;;
+esac
+read -r current < scaling_cur_freq
+read -r minimum < scaling_min_freq
+read -r governor < scaling_governor
+printf 'CPU %s MHz | min %s MHz | max %s MHz | %s\n' "$((current/1000))" "$((minimum/1000))" "$((maximum/1000))" "$governor"

@@ -1,0 +1,14 @@
+[Unit]
+Description=Limit DM250 CPU to 216 MHz at boot
+After=systemd-modules-load.service
+StartLimitIntervalSec=30
+StartLimitBurst=5
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/cpu eco
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

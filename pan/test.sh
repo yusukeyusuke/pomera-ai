@@ -14,11 +14,24 @@ case "$cmd $*" in
     'bluetoothctl show') echo 'Powered: yes' ;;
     'bluetoothctl devices Paired') echo 'Device 02:00:00:00:00:01 Test' ;;
     'bluetoothctl info '*) echo 'Paired: yes' ;;
-    'ip -4 route show default dev wlan0')
-        if [[ ${DISCONNECTED:-0} == 0 ]] || grep -q 'device connect wlan0' "$LOG"; then
-            echo 'default via test dev wlan0'
+    'sleep 1') ;;
+    'ip -4 route show default dev wlan0') echo 'default via test dev wlan0' ;;
+    'nmcli -g GENERAL.STATE device show wlan0')
+        if [[ ${DISCONNECTED:-0} == 0 ]] || grep -q '^activated$' "$LOG"; then
+            echo '100 (connected)'
+        elif [[ $(grep -c GENERAL.STATE "$LOG") -gt 2 ]]; then
+            echo '30 (disconnected)'
+        else
+            exit 1
         fi ;;
-    'nmcli -g GENERAL.STATE device show wlan0') echo '30 (disconnected)' ;;
+    'nmcli -g CONNECTIONS.AVAILABLE-CONNECTIONS device show wlan0')
+        if [[ ${DISCONNECTED:-0} != 2 && $(grep -c AVAILABLE-CONNECTIONS "$LOG") -ge 2 ]]; then
+            echo '00000000-0000-0000-0000-000000000001 | saved'
+        fi ;;
+    'nmcli -g connection.autoconnect con show uuid '*) echo yes ;;
+    'sudo nmcli --wait 0 con up uuid '*)
+        if [[ $(grep -c 'ifname wlan0' "$LOG") == 1 ]]; then exit 1; fi
+        echo activated >> "$LOG" ;;
     'nmcli con show pomera-pan-android') exit 1 ;;
     'nmcli -g GENERAL.IP-IFACE con show '*android) exit 1 ;;
     'nmcli -g GENERAL.IP-IFACE con show '*) echo bnep0 ;;
@@ -29,7 +42,7 @@ case "$cmd $*" in
 esac
 MOCK
 chmod +x "$tmp/mock"
-for name in sudo ip nmcli bluetoothctl wifi_power bluetooth_power python3; do ln -s mock "$tmp/$name"; done
+for name in sleep sudo ip nmcli bluetoothctl wifi_power bluetooth_power python3; do ln -s mock "$tmp/$name"; done
 ./bt add android <<< $'n\n1'
 grep -q 'con add .*pomera-pan-android' "$LOG"
 ./bt up android
@@ -49,6 +62,10 @@ for mode in mobile home; do
 done
 : > "$LOG"
 DISCONNECTED=1 ./net home
-grep -q 'sudo nmcli --wait 0 device connect wlan0' "$LOG"
+[[ $(grep -c 'ifname wlan0' "$LOG") == 2 ]]
+if grep -q 'device connect wlan0' "$LOG"; then exit 1; fi
 grep -q 'python3 - wlan0' "$LOG"
+: > "$LOG"
+if DISCONNECTED=2 ./net home 2>/dev/null; then exit 1; fi
+if grep -Eq 'con up|con down|route show' "$LOG"; then exit 1; fi
 echo OK

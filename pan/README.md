@@ -21,7 +21,7 @@ Bluetooth Classic の PAN を使う。BLE 専用の通信やスマホアプリ�
 | `bt up` / `bt down` | PAN の接続 / 切断。Wi-Fi は変更しない |
 | `bt test` | PAN 経由で TCP 接続を確認 |
 | `net mobile` / `net mobile android` | 指定した PAN の疎通確認後に Wi-Fi 電源を切る |
-| `net home` | Wi-Fi をオンにして未接続なら wlan0 に接続を要求し、疎通後に登録した PAN を切断。Bluetooth 本体は維持する |
+| `net home` | Wi-Fi をオンにして検出された自動接続対象の保存済み設定で最大3回接続を試み、疎通後に登録した PAN を切断。Bluetooth 本体は維持する |
 
 切り替えは本体で実行する。SSH が切れる場合がある。home は特定の SSID に固定しない。切り替え先から 1.1.1.1:443 への TCP 接続に失敗したら元の回線の切断は行わない。両方がオンのままになる場合がある。既存の SSH セッションや DNS の継続は保証しない。
 

@@ -12,10 +12,14 @@ case ${1:-status} in
     if [[ $(wifi_power status) == on ]]; then sudo wifi_power off; fi
     ;;
   home)
-    sudo wifi_power on
-    requested=no
+    if [[ $(nmcli -g GENERAL.STATE device show wlan0 2>/dev/null || :) != 100* ]]; then
+        sudo wifi_power on
+    fi
+    retry_at=0
+    requests=0
     for attempt in {1..30}; do
-        if ip -4 route show default dev wlan0 | grep -q '^default'; then
+        state=$(nmcli -g GENERAL.STATE device show wlan0 2>/dev/null || :)
+        if [[ $state == 100* ]] && ip -4 route show default dev wlan0 2>/dev/null | grep -q '^default'; then
             "$dir/pomera-pan" wifi-test
             for phone in iphone android; do
                 if "$dir/pomera-pan" active "$phone" >/dev/null 2>&1; then
@@ -24,11 +28,16 @@ case ${1:-status} in
             done
             exit 0
         fi
-        # NM state 30 is disconnected. Do not interrupt an ongoing association.
-        state=$(nmcli -g GENERAL.STATE device show wlan0 2>/dev/null || :)
-        if [[ $requested == no && $state == 30* ]]; then
-            requested=yes
-            sudo nmcli --wait 0 device connect wlan0 || echo 'Wi-Fi connection request failed.' >&2
+        # Wait for discovery. Only activate a saved profile visible on wlan0.
+        if [[ $state == 30* ]] && (( attempt >= retry_at && requests < 3 )); then
+            while read -r uuid _; do
+                [[ $uuid =~ ^[[:xdigit:]-]{36}$ ]] || continue
+                [[ $(LC_ALL=C nmcli -g connection.autoconnect con show uuid "$uuid" 2>/dev/null) == yes ]] || continue
+                retry_at=$((attempt + 5))
+                requests=$((requests + 1))
+                sudo nmcli --wait 0 con up uuid "$uuid" ifname wlan0 || echo 'Retrying Wi-Fi...' >&2
+                break
+            done < <(nmcli -g CONNECTIONS.AVAILABLE-CONNECTIONS device show wlan0 2>/dev/null)
         fi
         sleep 1
     done

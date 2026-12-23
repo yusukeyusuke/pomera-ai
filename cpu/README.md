@@ -25,3 +25,14 @@ cpu normal
 ```
 
 再度有効にするには `sudo systemctl enable --now pomera-cpu.service`。切り替えの模擬試験は `sh cpu/test.sh` で実行する。
+
+## 起動時にエラーが出た場合
+
+サービスは失敗時に2秒後に再試行する。初回のエラーが表示されても、まず次のコマンドで最終結果を確認する。
+
+```sh
+systemctl show pomera-cpu.service -p NRestarts -p Result -p UnitFileState
+cpu
+```
+
+Result=success、UnitFileState=enabled、max 216 MHz なら適用済み。失敗の詳細は `sudo journalctl -b -u pomera-cpu.service --no-pager -n 30` で確認できる。

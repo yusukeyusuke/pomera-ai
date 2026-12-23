@@ -14,7 +14,11 @@ case "$cmd $*" in
     'bluetoothctl show') echo 'Powered: yes' ;;
     'bluetoothctl devices Paired') echo 'Device 02:00:00:00:00:01 Test' ;;
     'bluetoothctl info '*) echo 'Paired: yes' ;;
-    'ip -4 route show default dev wlan0') echo 'default via test dev wlan0' ;;
+    'ip -4 route show default dev wlan0')
+        if [[ ${DISCONNECTED:-0} == 0 ]] || grep -q 'device connect wlan0' "$LOG"; then
+            echo 'default via test dev wlan0'
+        fi ;;
+    'nmcli -g GENERAL.STATE device show wlan0') echo '30 (disconnected)' ;;
     'nmcli con show pomera-pan-android') exit 1 ;;
     'nmcli -g GENERAL.IP-IFACE con show '*android) exit 1 ;;
     'nmcli -g GENERAL.IP-IFACE con show '*) echo bnep0 ;;
@@ -43,4 +47,8 @@ for mode in mobile home; do
         grep -q 'con down id pomera-pan-iphone' "$LOG"
     fi
 done
+: > "$LOG"
+DISCONNECTED=1 ./net home
+grep -q 'sudo nmcli --wait 0 device connect wlan0' "$LOG"
+grep -q 'python3 - wlan0' "$LOG"
 echo OK

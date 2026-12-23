@@ -13,6 +13,7 @@ case ${1:-status} in
     ;;
   home)
     sudo wifi_power on
+    requested=no
     for attempt in {1..30}; do
         if ip -4 route show default dev wlan0 | grep -q '^default'; then
             "$dir/pomera-pan" wifi-test
@@ -23,8 +24,15 @@ case ${1:-status} in
             done
             exit 0
         fi
+        # NM state 30 is disconnected. Do not interrupt an ongoing association.
+        state=$(nmcli -g GENERAL.STATE device show wlan0 2>/dev/null || :)
+        if [[ $requested == no && $state == 30* ]]; then
+            requested=yes
+            sudo nmcli --wait 0 device connect wlan0 || echo 'Wi-Fi connection request failed.' >&2
+        fi
         sleep 1
     done
+    nmcli -f GENERAL.STATE,GENERAL.REASON device show wlan0 >&2 || :
     echo 'Wi-Fi unavailable. PAN unchanged.' >&2
     exit 1
     ;;

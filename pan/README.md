@@ -21,6 +21,8 @@ scan bredr
 
 自分のスマホが見つかったら、アドレスを控えて `scan off`、続けて `pair AA:BB:CC:DD:EE:FF` を実行する。アドレスは自分の端末のものに置き換える。双方の数字が一致した場合だけ承認する。ペアリング成功後は `quit` で戻る。
 
+検索で見つからない場合は bluetoothctl で `scan off`、`discoverable on` とし、スマホ側からポメラを選ぶ。両方の確認番号が一致したら承認し、`discoverable off`、`quit` で終了する。アドレスは `bluetoothctl devices Paired` で確認できる。
+
 ## 接続と確認
 
 ポメラのローカル端末で実行する。Android では iphone を android に変える。setup は各端末につき初回のみ。権限によっては sudo が必要。
@@ -31,7 +33,7 @@ scan bredr
 ~/.local/bin/pomera-pan test iphone
 ```
 
-自動接続は無効。Wi-Fi のメトリック 600 に対し PAN は 2100。test は bnep インターフェースに限定して 1.1.1.1 の TCP 443 番へ接続する。DNS、SSH、mosh の確認は別途必要。
+setup は同じアドレスの PAN 設定があれば再利用し、UUID を ~/.config/pomera-pan/ 以下に記録する。既存の自動接続設定や経路は変更しない。新規作成時のみ自動接続を無効にし、メトリックを 2100 にする。test は bnep インターフェースに限定して 1.1.1.1 の TCP 443 番へ接続する。DNS、SSH、mosh の確認は別途必要。
 
 成功後に本体で `sudo wifi_power off` を実行すると Wi-Fi 経由の管理接続が切れる。携帯回線から到達可能な接続先で試すこと。自宅LANだけで使えるIPアドレスには通常アクセスできない。
 
@@ -40,7 +42,7 @@ scan bredr
 ```sh
 sudo wifi_power on
 ~/.local/bin/pomera-pan down iphone
-# プロファイルも削除する場合
+# 新規作成したプロファイルも削除する場合のみ
 sudo nmcli con delete pomera-pan-iphone
 ```
 

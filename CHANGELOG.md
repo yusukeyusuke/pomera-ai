@@ -3,7 +3,7 @@
 ## 2026-12-23 スマホ経由の通信試験（⑤）
 
 - iPhone と Android 用の Bluetooth PAN 接続補助コマンドを追加。実機で BNEP、BlueZ、NetworkManager のプラグイン、状態表示とオフラインでのプロファイル生成を確認。
-- スマホとのペアリング、PAN 疎通、SSH・mosh と消費電力の比較は未確認。
+- iPhone 側からペアリングし、既存の PAN 設定を再利用。Wi-Fi を維持したまま GENERAL.IP-IFACE で取得した bnep0 に限定して外部 TCP 443 番への疎通を確認。Android、Wi-Fi 停止時の DNS、SSH・mosh、消費電力の比較は未確認。
 ## 2026-12-23 公開準備
 
 - MIT ライセンスを追加し、適用範囲を明記。公開前に全コミットの収録ファイルとリモートの参照を確認。

@@ -4,6 +4,13 @@ set -eu
 export LC_ALL=C
 profile="pomera-pan-${2:-iphone}"
 case ${2:-iphone} in iphone|android) ;; *) echo "Choose iphone or android" >&2; exit 2;; esac
+binding="${XDG_CONFIG_HOME:-$HOME/.config}/pomera-pan/${2:-iphone}"
+selector=id
+if [[ ${1:-} != setup && -f $binding ]]; then
+    read -r profile < "$binding"
+    selector=uuid
+    [[ $(nmcli -g bluetooth.type con show uuid "$profile") == panu ]] || exit 1
+fi
 nm() {
     if [[ $(nmcli -t -f PERMISSION,VALUE general permissions | grep '^org.freedesktop.NetworkManager.network-control:' || :) == *:yes ]]; then
         nmcli "$@"
@@ -17,6 +24,15 @@ case ${1:-status} in
     [[ $address =~ ^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$ ]] || { echo 'Specify a paired Bluetooth address.' >&2; exit 2; }
     info=$(bluetoothctl info "$address")
     grep -q 'Paired: yes' <<< "$info" || { echo 'Pair the phone first.' >&2; exit 1; }
+    while read -r uuid; do
+        mac=$(nmcli -e no -g bluetooth.bdaddr con show uuid "$uuid")
+        if [[ ${mac^^} == ${address^^} && $(nmcli -g bluetooth.type con show uuid "$uuid") == panu ]]; then
+            mkdir -p "$(dirname "$binding")"
+            printf '%s\n' "$uuid" > "$binding"
+            echo 'Using existing PAN profile.'
+            exit 0
+        fi
+    done < <(nmcli -t -f UUID,TYPE con show | awk -F: '$2=="bluetooth" {print $1}')
     if nmcli con show "$profile" >/dev/null 2>&1; then
         echo "Profile already exists: $profile" >&2
         exit 1
@@ -24,12 +40,13 @@ case ${1:-status} in
     nm con add type bluetooth con-name "$profile" ifname '*' bluetooth.type panu \
         bluetooth.bdaddr "$address" connection.autoconnect no \
         ipv4.method auto ipv4.route-metric 2100 ipv6.method auto ipv6.route-metric 2100
+    rm -f "$binding"
     ;;
-  up) nm --wait 40 con up id "$profile" ;;
-  down) nm con down id "$profile" ;;
+  up) nm --wait 40 con up "$selector" "$profile" ;;
+  down) nm con down "$selector" "$profile" ;;
   status) nmcli -f DEVICE,TYPE,STATE,CONNECTION device status ;;
   test)
-    dev=$(nmcli -g GENERAL.DEVICES con show "$profile")
+    dev=$(nmcli -g GENERAL.IP-IFACE con show "$selector" "$profile")
     [[ $dev =~ ^bnep[0-9]+$ ]] || { echo 'No active PAN interface.' >&2; exit 1; }
     python3 - "$dev" <<'PY'
 import socket, sys

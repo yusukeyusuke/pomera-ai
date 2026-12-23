@@ -1,0 +1,15 @@
+#!/bin/sh
+# Read kernel state only. No probes, scans, or radio wakeups.
+awk '
+$2 == "00000000" && $8 == "00000000" && $4 ~ /[13579bBdDfF]$/ {
+    if ($1 == "wlan0") wifi=1
+    if ($1 ~ /^bnep[0-9]+$/) bt=1
+    if (!active || $7+0 < metric) { active=$1; metric=$7+0 }
+}
+END {
+    if (!active) { print "OFFLINE"; exit }
+    label = active=="wlan0" ? "WiFi" : active ~ /^bnep[0-9]+$/ ? "BT" : "Other"
+    if (wifi && active!="wlan0") label=label " +WiFi"
+    if (bt && active !~ /^bnep[0-9]+$/) label=label " +BT"
+    print label
+}' "${1:-/proc/net/route}"

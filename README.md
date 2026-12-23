@@ -37,6 +37,8 @@ bash battery-bar/deploy.sh user@host
 
 ポメラ上で直接導入する場合は `sh battery-bar/install.sh` を実行する。既存の fbterm を終了し、本体のコンソールで `source ~/.bashrc`、続けて `fbterm` を実行する。
 
+ステータスバー左側は IPv4 の既定経路を30秒ごとに表示する。WiFi と BT（Bluetooth PAN）が両方ある場合はメトリックの小さい方を先頭に表示する。例は `WiFi +BT`。その他の経路は Other、既定経路なしは OFFLINE。インターネットの疎通や Bluetooth 本体の電源は判定しない。表示テストは `sh battery-bar/test.sh`。
+
 専用の tmux サーバー（pomera-battery）内で uim-fep を起動する。ローカルのプレフィックスを無効にして接続先に Ctrl+B を渡す。表示例は `23:33  CHG 45% ~1h21m`。30秒ごとに本体時刻と battery --details の値を表示する。
 
 - BAT は放電中の残り使用時間、CHG は満充電までの時間を示す。残容量または満充電までの不足分を瞬間電流の絶対値で割った概算で、負荷や充電速度に左右される。

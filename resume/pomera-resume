@@ -1,0 +1,24 @@
+#!/bin/sh
+set -eu
+nm=org.freedesktop.NetworkManager
+path=/org/freedesktop/NetworkManager
+property() {
+    busctl --system --timeout=4s get-property "$nm" "$path" "$nm" "$1"
+}
+# Wait for logind to finish its usual resume sequence.
+sleep 6
+state=$(property State)
+[ "$state" = "u 10" ] || exit 0
+enabled=$(property NetworkingEnabled)
+[ "$enabled" = "b true" ] || exit 0
+
+# NM_STATE_ASLEEP despite networking enabled. Leave radio preferences intact.
+echo "NetworkManager still asleep after resume, requesting wake"
+busctl --system --timeout=5s call "$nm" "$path" "$nm" Sleep b false
+sleep 3
+state=$(property State)
+if [ "$state" = "u 10" ]; then
+    echo "NetworkManager is still asleep" >&2
+    exit 1
+fi
+echo "NetworkManager state after wake: $state"

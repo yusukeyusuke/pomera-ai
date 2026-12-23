@@ -1,0 +1,14 @@
+[Unit]
+Description=Check NetworkManager sleep state after Pomera suspend
+After=systemd-suspend.service
+
+[Service]
+# Let suspend.target complete so logind can send its normal wake notification.
+Type=exec
+ExecStart=/usr/local/libexec/pomera-resume
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=suspend.target

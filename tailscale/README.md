@@ -19,3 +19,7 @@ tailscale ping --c 3 "$DEST_IP"
 ping は端末間の疎通確認。シェルを利用する場合は接続先で SSH サーバーとアクセス許可が別途必要。mosh は SSH に加え UDP 通信も必要になる。携帯回線に切り替えた後も同じ Tailscale IP を使う。
 
 一時切断は `sudo tailscale down`、再開は `sudo tailscale up --accept-dns=false`。端末の登録解除時は `sudo tailscale logout` を実行して管理画面でも端末を確認する。SD カードには端末の認証情報が残るため、認証後のディスクイメージを共有しない。
+
+## iptables に候補がない場合
+
+旧版のスクリプトで Tailscale だけを対象に APT を更新すると、Debian の索引が消える場合がある。配布元の設定が残っていれば、`sudo apt-get update` で全体を更新し、`apt-cache policy iptables` で候補があることを確認する。修正版は全体を更新するので、そのまま再実行できる。

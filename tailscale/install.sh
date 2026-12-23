@@ -22,7 +22,8 @@ if ! command -v tailscale >/dev/null; then
         src=$tmp/${pair%:*}
         if [ -e "$dest" ]; then cmp "$src" "$dest"; else sudo install -m644 "$src" "$dest"; fi
     done
-    sudo apt-get -o Dir::Etc::sourcelist="$list" -o Dir::Etc::sourceparts=- update
+    # APT list cleanup removes indexes for sources excluded from an update.
+    sudo apt-get update
     sudo apt-get install --no-remove -y tailscale
 fi
 sudo systemctl enable --now tailscaled

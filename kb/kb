@@ -1,0 +1,30 @@
+#!/bin/sh
+set -eu
+export LC_ALL=C
+maps=$HOME/.local/share/pomera-kb
+current() {
+    dumpkeys -C /dev/tty1 -n | awk '
+        $1=="keycode" && $2==16 {q=$4}
+        $1=="keycode" && $2==31 {s=$4}
+        END {
+            if (q=="+0x0b71" && s=="+0x0b73") print "qwerty"
+            else if (q=="0x0027" && s=="+0x0b6f") print "dvorak"
+            else print "unknown"
+        }'
+}
+target=${1:-status}
+case "$target" in
+    status) current; exit ;;
+    qwerty|dvorak) ;;
+    toggle)
+        case $(current) in
+            dvorak) target=qwerty ;;
+            qwerty) target=dvorak ;;
+            *) echo 'Unknown layout. Specify kb qwerty or kb dvorak.' >&2; exit 1 ;;
+        esac ;;
+    *) echo 'Usage: kb [qwerty|dvorak|toggle]' >&2; exit 2 ;;
+esac
+sudo /usr/bin/loadkeys -q -C /dev/tty1 - < "$maps/$target.map"
+actual=$(current)
+printf '%s\n' "$actual"
+[ "$actual" = "$target" ]

@@ -64,3 +64,16 @@ bash battery-bar/deploy.sh user@host
 - [通常起動の計測と短縮](boot/README.md)
 
 - [本体の自動ログインとfbterm自動起動](autologin/README.md)
+
+## 一時的なキー配列の切り替え
+
+DM250 の本体で一般ユーザーとして `sh kb/install.sh` を実行すると、両配列を事前生成し ~/.local/bin/kb を導入する。配布イメージの ISO-8859-15 用コンソール設定を使用する。再起動時の設定は変更しない。
+
+| コマンド | 動作 |
+|---|---|
+| `kb` | 本体の Q・S キーの割り当てから現在の配列を判定 |
+| `kb qwerty` | US-QWERTY に変更 |
+| `kb dvorak` | US-Dvorak に変更 |
+| `kb toggle` | 両者を切り替え。不明な配列では中止 |
+
+両配列とも Caps は Ctrl、Shift+2 は @。変更には sudo を使う。Linux 仮想コンソール全体に反映されるため、ポメラ側の fbterm から実行する。リモート接続先のシェルでは実行しない。戻すには `kb dvorak` または再起動。模擬試験は `sh kb/test.sh`。

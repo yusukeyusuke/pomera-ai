@@ -1,0 +1,11 @@
+[Unit]
+Description=Lock Pomera virtual consoles before sleep
+Before=sleep.target
+
+[Service]
+Type=forking
+ExecStart=/usr/bin/physlock -d -p "Pomera - enter your Linux password"
+TimeoutStartSec=20
+
+[Install]
+RequiredBy=sleep.target

@@ -77,3 +77,5 @@ DM250 の本体で一般ユーザーとして `sh kb/install.sh` を実行する
 | `kb toggle` | 両者を切り替え。不明な配列では中止 |
 
 両配列とも Caps は Ctrl、Shift+2 は @。変更には sudo を使う。Linux 仮想コンソール全体に反映されるため、ポメラ側の fbterm から実行する。リモート接続先のシェルでは実行しない。戻すには `kb dvorak` または再起動。模擬試験は `sh kb/test.sh`。
+
+- [サスペンド時の画面ロック](lock/README.md)

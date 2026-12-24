@@ -1,0 +1,9 @@
+[Unit]
+Description=Use the DM250 performance governor during userspace startup
+DefaultDependencies=no
+Before=sysinit.target
+ConditionPathExists=/sys/devices/system/cpu/cpufreq/policy0/scaling_governor
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -ec 'echo performance > /sys/devices/system/cpu/cpufreq/policy0/scaling_governor'

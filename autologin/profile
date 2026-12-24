@@ -1,0 +1,8 @@
+# BEGIN pomera-ai fbterm
+if [ -n "${BASH_VERSION:-}" ] && [ -z "${SSH_CONNECTION:-}${SSH_TTY:-}${TMUX:-}" ] &&
+   [ -t 0 ] && [ "$(tty)" = /dev/tty1 ] && [ ! -e "$HOME/.no-fbterm" ] &&
+   [ -z "${POMERA_FBTERM_STARTED:-}" ]; then
+    export POMERA_FBTERM_STARTED=1
+    fbterm
+fi
+# END pomera-ai fbterm

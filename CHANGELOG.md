@@ -1,5 +1,9 @@
 # 変更履歴
 
+## 2026-12-24 ⑪ 自動ログインと fbterm
+
+- [本体 tty1 の自動ログイン設定](autologin/README.md)を追加。実機で systemd 定義を事前検証し、疑似端末で起動条件と二重起動防止を確認。再起動後の実機動作は未確認。
+
 ## 2026-12-24 ㉙-F ログイン準備の並列化
 
 - [起動順の調整](boot/README.md)と NetworkManager の計測を追加。実機で生成前後の差が network.target の順序指定だけであることと、systemd-analyze verify の成功を確認。実機再起動後は getty.target 11.787秒（前回比2.929秒短縮）、NetworkManager 14.342秒、合計18.409秒。216MHz復帰も確認。

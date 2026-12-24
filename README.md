@@ -62,3 +62,5 @@ bash battery-bar/deploy.sh user@host
 - [CPUの216MHz制限と通常モードの切り替え](cpu/README.md)
 
 - [通常起動の計測と短縮](boot/README.md)
+
+- [本体の自動ログインとfbterm自動起動](autologin/README.md)

@@ -45,3 +45,17 @@ systemctl show pomera-boot-boost.service pomera-cpu.service -p Id -p Result
 ## 解除
 
 同じディレクトリで `sudo sh install.sh remove` を実行し、次回起動から元の㉗の設定に戻す。㉗を無効にする場合も先にこの変更を外す。現在の起動で CPU 制限への復帰に失敗していた場合は、解除前に `sudo systemctl restart pomera-cpu.service` を実行して `cpu` で状態を確認する。
+
+## ㉙-F ログイン準備とネットワーク初期化の並列化
+
+第2回は NetworkManager の起動完了が14.288秒、その後にログインが許可され、getty.target は14.716秒だった。起動順を変えた後は boot-time でこの3点を比べる。ログイン直後にはネットワークが準備中の場合がある。
+
+DM250 のローカルアカウント環境向け。systemd のジェネレーターが起動時と daemon-reload 時に配布版の systemd-user-sessions.service を読み、既知の After 行から network.target だけを外した一時ユニットを生成する。配布ファイルは変更しない。passwd と group の検索元が files だけでない場合や既知の定義と違う場合には生成しない。ログイン許可はシステム共通なので、ネットワーク認証が必要な環境では利用しない。認証自体や NetworkManager、SSH の起動設定は変更しない。
+
+boot ディレクトリから実行する。
+
+```sh
+sudo sh parallel/install.sh
+```
+
+Installed の表示後に作業を保存して再起動する。元に戻すには `sudo sh parallel/install.sh remove` を実行し、再起動する。㉙-F は上記の CPU 設定とは独立しているため、すべて解除する場合は両方の remove を実行する。

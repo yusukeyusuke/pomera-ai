@@ -1,0 +1,14 @@
+#!/bin/sh
+# systemd generator: only handle the known DM250 local-account configuration.
+set -eu
+unit=systemd-user-sessions.service
+src=/usr/lib/systemd/system/$unit
+dst=$1/$unit
+[ -r "$src" ] && [ ! -e "$dst" ] || exit 0
+tr '\000' '\n' </proc/device-tree/compatible | grep -qx kingjim,pomera-dm250 || exit 0
+grep -Eq '^passwd:[[:space:]]+files[[:space:]]*$' /etc/nsswitch.conf || exit 0
+grep -Eq '^group:[[:space:]]+files[[:space:]]*$' /etc/nsswitch.conf || exit 0
+grep -Fxq 'After=remote-fs.target nss-user-lookup.target network.target home.mount' "$src" || exit 0
+tmp=$dst.pomera-tmp
+sed 's/^After=remote-fs\.target nss-user-lookup\.target network\.target home\.mount$/After=remote-fs.target nss-user-lookup.target home.mount/' "$src" > "$tmp"
+mv "$tmp" "$dst"

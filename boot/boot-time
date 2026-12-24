@@ -2,7 +2,7 @@
 set -eu
 systemd-analyze time
 systemctl show -p Id -p ActiveEnterTimestampMonotonic -p InactiveEnterTimestampMonotonic \
-    sysinit.target systemd-user-sessions.service getty.target multi-user.target \
+    sysinit.target NetworkManager.service systemd-user-sessions.service getty.target multi-user.target \
     pomera-boot-boost.service pomera-cpu.service tailscaled.service blueman-mechanism.service |
 awk -F= 'function report() {
     if (id=="") return

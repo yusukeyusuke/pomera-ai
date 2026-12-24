@@ -1,0 +1,44 @@
+#!/bin/sh
+# pomera-ai: suspend logger
+set -eu
+[ "${2:-}" = suspend ] || exit 0
+base=/sys/class/power_supply
+count=/sys/power/suspend_stats/success
+state=/run/pomera-sleep-log.before
+log=/var/lib/pomera-sleep/history.tsv
+umask 077
+snapshot() {
+    read -r percent < "$base/BATTERY/capacity"
+    read -r charge < "$base/BATTERY/charge_now"
+    read -r status < "$base/BATTERY/status"
+    read -r ac < "$base/AC/online"
+    read -r usb < "$base/USB/online"
+    power=unknown
+    if [ "$ac" = 1 ] || [ "$usb" = 1 ] || [ "$status" = Charging ]; then
+        power=AC
+    elif [ "$ac" = 0 ] && [ "$usb" = 0 ] && [ "$status" = Discharging ]; then
+        power=BAT
+    fi
+}
+case "$1" in
+    pre)
+        rm -f "$state"
+        snapshot
+        read -r before < "$count"
+        epoch=$(date +%s)
+        read -r uptime _ < /proc/uptime
+        printf '%s %s %s %s %s %s\n' "$before" "$epoch" "$uptime" "$percent" "$charge" "$power" > "$state"
+        ;;
+    post)
+        [ -f "$state" ] || exit 0
+        read -r end _ < /proc/uptime
+        read -r before epoch start oldpct oldcharge oldpower < "$state"
+        rm -f "$state"
+        read -r after < "$count"
+        [ "$after" -gt "$before" ] || exit 0
+        snapshot
+        [ -f "$log" ] || exit 1
+        printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+            "$epoch" "$start" "$end" "$oldpct" "$percent" "$oldcharge" "$charge" "$oldpower" "$power" >> "$log"
+        ;;
+esac

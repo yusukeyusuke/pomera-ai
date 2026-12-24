@@ -4,24 +4,26 @@
 
 ## 最初の計測
 
-2026-12-24 に確認した変更前の一回分。カーネル開始からの累積時間を示す。㉗はこの起動後に導入されたので、起動途中から216MHzに制限した場合との比較には使えない。
+2026-12-24 に確認した各構成一回分。カーネル開始からの累積時間を示す。㉗はこの起動後に導入されたので、起動途中から216MHzに制限した場合との比較には使えない。
 
-| 到達点 | 変更前 |
-|---|---:|
-| カーネル処理終了 | 2.075秒 |
-| sysinit.target | 11.282秒 |
-| systemd-user-sessions.service | 14.856秒 |
-| getty.target | 14.911秒 |
-| multi-user.target | 17.404秒 |
-| systemd-analyze time の合計 | 17.417秒 |
+| 到達点 | 変更前 | 第1回 |
+|---|---:|---:|
+| カーネル処理終了 | 2.075秒 | 2.119秒 |
+| sysinit.target | 11.282秒 | 11.005秒 |
+| systemd-user-sessions.service | 14.856秒 | 14.645秒 |
+| getty.target | 14.911秒 | 14.886秒 |
+| multi-user.target | 17.404秒 | 20.383秒 |
+| systemd-analyze time の合計 | 17.417秒 | 20.393秒 |
 
 getty.target はログイン端末の準備の目安。プロンプトが液晶に描画された瞬間とは異なる。電源ボタンからカーネル開始まで、ログイン操作、fbterm 起動は別途計測する。NetworkManager-wait-online.service はこの起動で動いていない。
+
+第1回は起動用サービスが4.425秒、216MHz制限が16.174秒で終了した。tailscaled は19.710秒、blueman-mechanism は20.362秒で準備が完了した。getty.target はほぼ変わらず、全体は2.976秒延びた。変更前の起動後にTailscaleも追加されており、差の原因は切り分けられていない。
 
 ## 試す変更
 
 - systemd の初期化中、CPU のガバナーを performance にする。周波数の上限や電圧を引き上げる処理はない。
 - tty1 の getty は Type=idle から simple にする。既存の初期化処理やログイン認証を保ち、端末の起動を他のジョブの実行待ちから外す。起動メッセージが重なる場合はコンソール用の変更を外す。
-- getty.target 到達後、㉗の起動処理で ondemand に戻し、上限を216MHzにする。通常起動後の cpu normal / cpu eco は引き続き使用できる。
+- getty.target 到達後、㉗の起動処理で ondemand に戻し、上限を216MHzにする。第2回用の 91-pomera-radio.conf は、blueman-mechanism と tailscaled が起動対象ならその起動処理も待つ。外部ネットワークへの接続完了は待たない。通常起動後の cpu normal / cpu eco は引き続き使用できる。
 
 ## 適用と計測
 

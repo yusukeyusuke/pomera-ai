@@ -3,12 +3,12 @@ set -eu
 systemd-analyze time
 systemctl show -p Id -p ActiveEnterTimestampMonotonic -p InactiveEnterTimestampMonotonic \
     sysinit.target systemd-user-sessions.service getty.target multi-user.target \
-    pomera-boot-boost.service pomera-cpu.service |
+    pomera-boot-boost.service pomera-cpu.service tailscaled.service blueman-mechanism.service |
 awk -F= 'function report() {
     if (id=="") return
     value=active ? active : stopped
     if (id=="multi-user.target") boot=value
-    if (id ~ /^pomera-/ && boot && value>boot+5000000) return
+    if (boot && value>boot+5000000) return
     if (value) printf "%-32s %7.3f s\n", id, value/1000000
 }
 $1=="Id" {id=$2}

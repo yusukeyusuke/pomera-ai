@@ -1,0 +1,40 @@
+#!/bin/sh
+# pomera-ai: suspend Wi-Fi only
+set -eu
+export LC_ALL=C
+state=/run/pomera-sleep-wifi.restore
+power=/usr/local/bin/wifi_power
+umask 077
+hardware() { timeout -k 1 10 "$power" "$1"; }
+restore() {
+    [ -f "$state" ] || return 0
+    for attempt in 1 2 3; do
+        if hardware on && [ "$(hardware status)" = on ]; then
+            rm -f "$state"
+            echo 'Wi-Fi restored; NetworkManager handles reconnection'
+            return 0
+        fi
+        sleep 1
+    done
+    echo 'Wi-Fi restore failed. Run sudo wifi_power on.' >&2
+    return 1
+}
+case ${1:-} in
+    pre|check)
+        if [ -f "$state" ]; then echo 'Pending Wi-Fi recovery'; exit 0; fi
+        if [ "$(hardware status)" != on ]; then echo 'Skip: Wi-Fi already off'; exit 0; fi
+        nm=org.freedesktop.NetworkManager
+        radio=$(busctl --system --timeout=3s get-property "$nm" /org/freedesktop/NetworkManager "$nm" WirelessEnabled)
+        if [ "$radio" != 'b true' ]; then echo 'Skip: Wi-Fi disabled'; exit 0; fi
+        if [ "$1" = check ]; then echo 'Ready: Wi-Fi enabled'; exit 0; fi
+        : > "$state"
+        if hardware off && [ "$(hardware status)" = off ]; then
+            echo 'Wi-Fi off for suspend'
+        else
+            echo 'Wi-Fi shutdown failed; restoring immediately' >&2
+            restore
+        fi
+        ;;
+    post) restore ;;
+    *) exit 2 ;;
+esac

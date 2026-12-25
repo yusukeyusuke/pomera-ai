@@ -40,4 +40,20 @@ test "$(wc -l < calls)" -eq 2
 FAIL=off sh hook pre
 test "$(cat current)" = on
 test ! -e state
+sh hook pre
+FAIL=on sh hook post
+grep -q 'post wifi=on bt=on restored' report
+test ! -e state
+touch state
+sh hook reconcile
+test ! -e state
+touch state
+sh hook pre
+test "$(cat current)" = off
+BLUE=false sh hook post && exit 1
+grep -q 'restore-failed' report
+test -e state
+BLUE=false sh hook pre
+test ! -e state
+grep -q 'pre .* skipped' report
 echo OK

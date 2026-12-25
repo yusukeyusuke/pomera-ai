@@ -20,6 +20,7 @@ test "$(systemctl show "$unit" -p RemainAfterExit --value)" = no
 test "$(systemctl show "$unit" -p Type --value)" = oneshot
 sh pomera-sleep-bt check
 install -Dm755 pomera-sleep-bt "$script"
+"$script" reconcile
 install -Dm644 20-pomera-bt.conf "$conf"
 systemctl daemon-reload
 systemctl show "$unit" -p ExecStartPre --value | grep -Fq "$script pre"

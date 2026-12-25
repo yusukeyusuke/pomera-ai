@@ -22,9 +22,16 @@ record() {
     printf '%s %s wifi=%s bt=%s %s\n' "$(date -Iseconds)" "$1" \
         "$("$wifi" status || echo unknown)" "$(hardware status || echo unknown)" "$2" >> "$report"
 }
+ready() {
+    [ "$(hardware status)" = on ] && powered
+}
 restore() {
-    for attempt in 1 2; do
-        if hardware on && [ "$(hardware status)" = on ]; then
+    # The vendor helper can time out even when BlueZ has powered the adapter.
+    if ! ready; then
+        timeout -k 1 8 "$power" on || echo 'Checking Bluetooth after power command failure' >&2
+    fi
+    for attempt in 1 2 3 4; do
+        if ready; then
             rm -f "$state"
             record "$1" restored
             return 0
@@ -42,10 +49,13 @@ case ${1:-} in
         else
             echo 'Bluetooth off or unavailable; will skip'
         fi ;;
+    reconcile)
+        if [ -f "$state" ] && ready; then rm -f "$state"; fi ;;
     pre)
         : > "$report"
         chmod 644 "$report"
-        if [ -f "$state" ]; then record pre pending; exit 0; fi
+        # A previous post may have timed out. Use the current power preference.
+        rm -f "$state"
         if [ "$(hardware status)" != on ] || ! powered; then
             record pre skipped
             exit 0

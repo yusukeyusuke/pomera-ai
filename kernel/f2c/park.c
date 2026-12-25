@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* One four-core SRAM rendezvous, optionally with a PERI handshake. */
+#include <dt-bindings/power/rk3128-power.h>
 #include <linux/genalloc.h>
 #include <linux/io.h>
 #include <linux/module.h>
@@ -263,10 +264,50 @@ static void unmap_regs(void)
 		iounmap(grf);
 }
 
+/* Fixed platform devices on the F2-B test board. */
+static bool after_vio;
+static struct device_link *links[4];
+static unsigned int vio_links;
+module_param(after_vio, bool, 0444);
+MODULE_PARM_DESC(after_vio, "Order observation after VIO consumers suspend");
+module_param(vio_links, uint, 0444);
+
+static int link_vio(struct device *dev, void *unused)
+{
+	struct of_phandle_args pd;
+	struct device_link *link;
+	bool vio;
+
+	if (!dev->of_node ||
+	    of_parse_phandle_with_args(dev->of_node, "power-domains",
+				       "#power-domain-cells", 0, &pd))
+		return 0;
+	vio = of_device_is_compatible(pd.np, "rockchip,rk3128-power-controller") &&
+	      pd.args_count == 1 && pd.args[0] == RK3128_PD_VIO;
+	of_node_put(pd.np);
+	if (!vio)
+		return 0;
+	if (vio_links == ARRAY_SIZE(links))
+		return -E2BIG;
+	link = device_link_add(dev, &pdev->dev, DL_FLAG_STATELESS);
+	if (!link)
+		return -EINVAL;
+	links[vio_links++] = link;
+	return 0;
+}
+
+static void unlink_vio(void)
+{
+	while (vio_links)
+		device_link_del(links[--vio_links]);
+}
+
 static int __init park_init(void)
 {
 	int ret;
 
+	if (after_vio && !observe)
+		return -EINVAL;
 	if (arm == observe || (observe && peri) || (config_cycle && !peri) ||
 	    !of_machine_is_compatible("kingjim,pomera-dm250") ||
 	    !of_machine_is_compatible("rockchip,rk3128"))
@@ -296,9 +337,16 @@ static int __init park_init(void)
 	if (!IS_ERR(pdev)) {
 		if (!observe)
 			return 0;
-		ret = register_trace_suspend_resume(observe_entry, NULL);
+		if (after_vio) {
+			ret = bus_for_each_dev(&platform_bus_type, NULL, NULL, link_vio);
+			if (!ret && !vio_links)
+				ret = -ENODEV;
+		}
+		if (!ret)
+			ret = register_trace_suspend_resume(observe_entry, NULL);
 		if (!ret)
 			return 0;
+		unlink_vio();
 		platform_device_unregister(pdev);
 	} else {
 		ret = PTR_ERR(pdev);
@@ -313,6 +361,7 @@ static void __exit park_exit(void)
 	if (observe) {
 		unregister_trace_suspend_resume(observe_entry, NULL);
 		tracepoint_synchronize_unregister();
+		unlink_vio();
 	}
 	platform_device_unregister(pdev);
 	platform_driver_unregister(&park_driver);

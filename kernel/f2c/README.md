@@ -315,3 +315,29 @@ VIOのbit 3だけが後から立った。GRFは4 → 4、STATは3 → 3、MCFG1�
 この回では suspend_noirq 時点でVIOが通電中だった。前回の拒否と整合するが、
 PERI停止中の同時測定ではない。次はVIO停止後に試験処理が呼ばれる順序を
 読み取りだけで検証し、VIOの電源条件は維持する。
+
+### VIOの休止処理後に観測する
+
+F2-B試験機向け。更新版を order.ko として転送する。作業を保存し、
+以前の pomera_park があれば外してから次を実行する。
+
+```sh
+sudo insmod ./order.ko observe=1 after_vio=1
+cat /sys/module/pomera_park/parameters/vio_links
+# この試験機で2を確認後、一度ふたを閉じて約30秒後に開く
+for f in /sys/module/pomera_park/parameters/*; do echo "${f##*/}=$(cat "$f")"; done
+sleep-diag
+sudo rmmod pomera_park
+```
+
+after_vio は観測専用。デバイスツリーの先頭の power-domains 指定が
+RK3128のVIOであるプラットフォームデバイス（この機体ではVOPとPHY）を
+診断デバイスの consumer として登録する。対象が0件、4件超、または
+リンク作成失敗ならロードを中止する。DL_FLAG_STATELESS を使い、
+ランタイムPMの参照は増やさない。電源オフを強制せず、実際に切れたかは
+early_pd で確認する。モジュールを外すとリンクを削除する。
+デバイスリストの並びまで元に戻すには再起動する。自動ロードは設定しない。
+
+2026-12-26、実機で vio_links=2。電源状態は14 → 14となり、noirqの
+観測時点で既にVIOが停止していた。GRFは4 → 4、STATは3 → 3、MCFG1は0 → 0。
+82.5秒のサスペンドとSSH復帰を確認。PERI停止やDDR遷移を伴う試験は未実施。

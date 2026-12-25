@@ -1,0 +1,174 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/* Test a four-core rendezvous before the F2-B s2idle callback uses SRAM. */
+#include <linux/genalloc.h>
+#include <linux/io.h>
+#include <linux/module.h>
+#include <linux/of.h>
+#include <linux/of_platform.h>
+#include <linux/platform_device.h>
+#include <linux/sram.h>
+#include <linux/stop_machine.h>
+#include <linux/suspend.h>
+#include "rendezvous.h"
+
+#define NAME "pomera-park-test"
+#define MAIL_BYTES 32
+
+struct meeting {
+	int (*run)(void __iomem *box, unsigned int cpu, unsigned int budget);
+	void __iomem *mail;
+	int rc[4];
+};
+
+static struct platform_device *pdev;
+static bool arm, attempted;
+static int outcome = -EINPROGRESS;
+static unsigned int completed, code_bytes, mail_offset;
+
+module_param(arm, bool, 0444);
+MODULE_PARM_DESC(arm, "Run once at the next s2idle late suspend");
+module_param(attempted, bool, 0444);
+module_param(outcome, int, 0444);
+module_param(completed, uint, 0444);
+module_param(code_bytes, uint, 0444);
+module_param(mail_offset, uint, 0444);
+
+static int join_meeting(void *data)
+{
+	struct meeting *m = data;
+	unsigned int cpu = raw_smp_processor_id();
+
+	if (cpu >= 4 || !irqs_disabled() || num_online_cpus() != 4)
+		return -EINVAL;
+	m->rc[cpu] = m->run(m->mail, cpu, 65536);
+	return m->rc[cpu] ? -ETIMEDOUT : 0;
+}
+
+static int try_meeting(struct gen_pool *code, struct gen_pool *data)
+{
+	struct meeting m = { .rc = { -1, -1, -1, -1 } };
+	unsigned long page, mail;
+	phys_addr_t phys;
+	int ret = -EINVAL;
+	unsigned int i;
+
+	code_bytes = rendezvous_end - rendezvous_start;
+	if (!code_bytes || code_bytes > PAGE_SIZE ||
+	    gen_pool_size(code) != PAGE_SIZE)
+		return -EINVAL;
+	page = gen_pool_alloc(code, PAGE_SIZE);
+	if (!page)
+		return -EBUSY;
+	mail = gen_pool_alloc(data, MAIL_BYTES);
+	if (!mail) {
+		ret = -ENOMEM;
+		goto free_code;
+	}
+	phys = gen_pool_virt_to_phys(data, mail);
+	if (phys < 0x10080010 || phys > 0x10081000 - MAIL_BYTES ||
+	    !IS_ALIGNED(mail, 4) || !IS_ALIGNED(page, PAGE_SIZE) ||
+	    gen_pool_virt_to_phys(code, page) != 0x10081000)
+		goto free_mail;
+	mail_offset = phys - 0x10080000;
+	m.mail = (void __iomem *)mail;
+	for (i = 0; i < 4; i++)
+		writel(0, m.mail + 4 * i);
+	for (i = 0; i < 4; i++)
+		if (readl(m.mail + 4 * i))
+			goto free_mail;
+	m.run = sram_exec_copy(code, (void *)page, rendezvous_start, code_bytes);
+	if (!m.run)
+		goto free_mail;
+	ret = stop_machine(join_meeting, &m, cpu_online_mask);
+	for (i = 0; i < 4; i++)
+		if (!m.rc[i] && readl(m.mail + 4 * i) == (i ? 2 : 1))
+			completed |= BIT(i);
+	if (!ret && completed != 15)
+		ret = -EIO;
+free_mail:
+	gen_pool_free(data, mail, MAIL_BYTES);
+free_code:
+	gen_pool_free(code, page, PAGE_SIZE);
+	return ret;
+}
+
+static int meet(void)
+{
+	struct device_node *part, *parent;
+	struct platform_device *sram;
+	struct gen_pool *data, *code;
+	int ret = -ENODEV;
+
+	part = of_parse_phandle(of_root, "pomera,wfi-sram", 0);
+	if (!part)
+		return -ENODEV;
+	parent = of_get_parent(part);
+	of_node_put(part);
+	if (!parent)
+		return -ENODEV;
+	sram = of_find_device_by_node(parent);
+	of_node_put(parent);
+	if (!sram)
+		return -ENODEV;
+	data = gen_pool_get(&sram->dev, NULL);
+	code = gen_pool_get(&sram->dev, "pomera-wfi");
+	if (data && code && data != code)
+		ret = try_meeting(code, data);
+	put_device(&sram->dev);
+	return ret;
+}
+
+static int park_suspend(struct device *dev)
+{
+	if (pm_suspend_target_state != PM_SUSPEND_TO_IDLE || attempted)
+		return 0;
+	attempted = true;
+	outcome = meet();
+	return outcome;
+}
+
+static const struct dev_pm_ops park_pm = {
+	.suspend_late = park_suspend,
+};
+
+static int park_probe(struct platform_device *dev)
+{
+	return 0;
+}
+
+static struct platform_driver park_driver = {
+	.driver = {
+		.name = NAME,
+		.pm = &park_pm,
+		.suppress_bind_attrs = true,
+	},
+	.probe = park_probe,
+};
+
+static int __init park_init(void)
+{
+	int ret;
+
+	if (!arm || !of_machine_is_compatible("kingjim,pomera-dm250") ||
+	    !of_machine_is_compatible("rockchip,rk3128"))
+		return -ENODEV;
+	ret = platform_driver_register(&park_driver);
+	if (ret)
+		return ret;
+	pdev = platform_device_register_simple(NAME, PLATFORM_DEVID_NONE, NULL, 0);
+	if (!IS_ERR(pdev))
+		return 0;
+	ret = PTR_ERR(pdev);
+	platform_driver_unregister(&park_driver);
+	return ret;
+}
+
+static void __exit park_exit(void)
+{
+	platform_device_unregister(pdev);
+	platform_driver_unregister(&park_driver);
+}
+module_init(park_init);
+module_exit(park_exit);
+MODULE_LICENSE("GPL");
+MODULE_DESCRIPTION("DM250 one-shot four-core SRAM rendezvous test");

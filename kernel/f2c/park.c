@@ -24,6 +24,7 @@ struct meeting {
 };
 
 static struct platform_device *pdev;
+static bool ready;
 static bool arm, attempted, peri, config_cycle;
 static void __iomem *grf, *cru, *pctl, *pmu;
 static unsigned int before, config_seen, after, cfg_before, cfg_after;
@@ -208,7 +209,9 @@ static int meet(void)
 
 static int park_suspend(struct device *dev)
 {
-	if (pm_suspend_target_state != PM_SUSPEND_TO_IDLE || attempted)
+	/* Wait for all device links to be published by park_init. */
+	if (!smp_load_acquire(&ready) || attempted ||
+	    pm_suspend_target_state != PM_SUSPEND_TO_IDLE)
 		return 0;
 	attempted = true;
 	outcome = meet();
@@ -222,7 +225,8 @@ static int park_late(struct device *dev)
 
 static int park_noirq(struct device *dev)
 {
-	if (observe && !attempted &&
+	/* Pair with park_init after trace registration. */
+	if (observe && smp_load_acquire(&ready) && !attempted &&
 	    pm_suspend_target_state == PM_SUSPEND_TO_IDLE) {
 		early_pd = readl(pmu + 8) & 14;
 		early_gate = readl(grf + 0x148) & 7;
@@ -269,7 +273,7 @@ static bool after_vio;
 static struct device_link *links[4];
 static unsigned int vio_links;
 module_param(after_vio, bool, 0444);
-MODULE_PARM_DESC(after_vio, "Order observation after VIO consumers suspend");
+MODULE_PARM_DESC(after_vio, "Order test after VIO consumers suspend");
 module_param(vio_links, uint, 0444);
 
 static int link_vio(struct device *dev, void *unused)
@@ -306,7 +310,8 @@ static int __init park_init(void)
 {
 	int ret;
 
-	if (after_vio && !observe)
+	if ((after_vio && !observe && !config_cycle) ||
+	    (config_cycle && !after_vio))
 		return -EINVAL;
 	if (arm == observe || (observe && peri) || (config_cycle && !peri) ||
 	    !of_machine_is_compatible("kingjim,pomera-dm250") ||
@@ -335,17 +340,18 @@ static int __init park_init(void)
 	}
 	pdev = platform_device_register_simple(NAME, PLATFORM_DEVID_NONE, NULL, 0);
 	if (!IS_ERR(pdev)) {
-		if (!observe)
-			return 0;
 		if (after_vio) {
 			ret = bus_for_each_dev(&platform_bus_type, NULL, NULL, link_vio);
-			if (!ret && !vio_links)
+			if (!ret && (!vio_links || (config_cycle && vio_links != 2)))
 				ret = -ENODEV;
 		}
-		if (!ret)
+		if (!ret && observe)
 			ret = register_trace_suspend_resume(observe_entry, NULL);
-		if (!ret)
+		if (!ret) {
+			/* Publish completed setup to both suspend callbacks. */
+			smp_store_release(&ready, true);
 			return 0;
+		}
 		unlink_vio();
 		platform_device_unregister(pdev);
 	} else {
@@ -361,8 +367,8 @@ static void __exit park_exit(void)
 	if (observe) {
 		unregister_trace_suspend_resume(observe_entry, NULL);
 		tracepoint_synchronize_unregister();
-		unlink_vio();
 	}
+	unlink_vio();
 	platform_device_unregister(pdev);
 	platform_driver_unregister(&park_driver);
 	unmap_regs();

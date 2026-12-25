@@ -244,8 +244,8 @@ F2-B単独待機のカウンターは491のまま。DDR停止への対応、電�
 
 ## 2026-12-26 DDRの設定モード往復試験
 
-F2-B試験機専用。更新版 pomera_park.ko を cycle.ko として転送する。
-config_cycle=1 と peri=1 と arm=1 の明示時のみ、次の s2idle の前に1回、
+F2-B試験機専用。更新版 pomera_park.ko を ordered.ko として転送する。
+config_cycle=1、peri=1、arm=1、after_vio=1 の明示時のみ、次の s2idle の前に1回、
 SCTLで Access → Config → Access の遷移を要求する。MCFG1とMCFGには書き込まない。
 自己リフレッシュはまだ有効化しない。既存の2モードも選択可能。
 
@@ -265,14 +265,14 @@ SCTLで Access → Config → Access の遷移を要求する。MCFG1とMCFGに�
 以前の pomera_park が残っている場合のみ外してから、転送先で以下を実行する。
 
 ```sh
-sync && sudo insmod ./cycle.ko arm=1 peri=1 config_cycle=1
+echo 0 | sudo tee /sys/module/pomera_sram/parameters/enabled && sync && sudo insmod ./ordered.ko arm=1 peri=1 config_cycle=1 after_vio=1
 # 一度だけふたを閉じ、約30秒後に開く
 for f in /sys/module/pomera_park/parameters/*; do echo "${f##*/}=$(cat "$f")"; done
 sleep-diag
 sudo rmmod pomera_park
 ```
 
-同時試験の成功条件に加えて config_cycle=Y、before=3、config_seen=1、after=3、
+同時試験の成功条件に加えて after_vio=Y、vio_links=2、config_cycle=Y、before=3、config_seen=1、after=3、
 cfg_before=cfg_after=0 を確認する。leader=9 は前提不一致、10 は追加合流失敗、
 11 は抑止確認失敗、12 は遷移遅延または未成立、13 は抑止解除の未確認。
 失敗時は再試行せず結果を保存する。
@@ -330,7 +330,7 @@ sleep-diag
 sudo rmmod pomera_park
 ```
 
-after_vio は観測専用。デバイスツリーの先頭の power-domains 指定が
+after_vio は観測とDDR往復試験で使用できる。デバイスツリーの先頭の power-domains 指定が
 RK3128のVIOであるプラットフォームデバイス（この機体ではVOPとPHY）を
 診断デバイスの consumer として登録する。対象が0件、4件超、または
 リンク作成失敗ならロードを中止する。DL_FLAG_STATELESS を使い、
@@ -341,3 +341,17 @@ early_pd で確認する。モジュールを外すとリンクを削除する�
 2026-12-26、実機で vio_links=2。電源状態は14 → 14となり、noirqの
 観測時点で既にVIOが停止していた。GRFは4 → 4、STATは3 → 3、MCFG1は0 → 0。
 82.5秒のサスペンドとSSH復帰を確認。PERI停止やDDR遷移を伴う試験は未実施。
+
+### VIO休止後のDDR往復試験
+
+更新版では上記の往復試験に after_vio=1 を必須とし、VIOのリンクが2件揃うまで
+試験を有効にしない。リンク数が異なるとロードに失敗する。実行直前にも
+SRAM上で電源状態等を再確認する。旧版の cycle.ko は使用しない。
+
+2026-12-26、F2-B実機で1回成功。vio_links=2、leader=1、completed=15、
+outcome=0。STATは3 → 1 → 3（Access → Config → Access）、
+MCFG1は前後とも0。PERI要求は0x1084 → 0x0084に戻り、idleとackも解除された。
+往復は待機に入る前に終了し、その後46.0秒のサスペンドとSSH復帰を確認した。
+このモードでは観測専用の sampled、early_pd、late_pd は使わない。
+試験は1回限りで、モジュールを外すまでリンクは残る。自己リフレッシュの
+有効化、消費電流の変化、繰り返しの安定性は未検証。

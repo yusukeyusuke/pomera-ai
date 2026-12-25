@@ -58,3 +58,5 @@ C
 } | cc -Wall -Werror -x c - -o "$tmp/test"
 "$tmp/test"
 echo 'DDR preflight tests passed'
+cc -O2 -Wall -Werror test_peri.c -o "$tmp/test"
+"$tmp/test"

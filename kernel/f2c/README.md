@@ -114,3 +114,39 @@ PCでは `kernel/f2c/test.sh` で電源状態8通り、idleとack各16通りの�
 特定機器の異常は推定できない。受動観測だけでDDR設定を変更できる条件は得られなかった。
 次の検討対象は、PERIを止めてもCPUから要求を解除できる経路と、応答待ちの
 タイムアウト時に元の状態へ戻す手順。DDR設定の変更やバス停止は行っていない。
+
+## 2026-12-26 PERI単独の停止・解除試験
+
+pomera_peri.ko は前の観測専用モジュールと異なり、PERIの停止要求を実際に変更する。
+試験用F2-B、DM250日本版、手動ロード専用。永続化しない。
+[RK3128のクロック定義](https://github.com/ichinomoto/linux/blob/949ac8dac477f27f4ce4c8b85981f7296f12f64b/drivers/clk/rockchip/clk-rk3128.c)
+では制御レジスターの pclk_grf は pclk_cpu 配下。旧版の一括クロック操作は使わず、
+PERI、AXI、NIU、GRFのゲートが閉じていれば試験を中止する。
+
+- 次の s2idle の suspend_noirq で一度だけ stop_machine を使い、他コアの通常処理を
+  止めた状態でCPU0が実行する。DMAがすべて停止済みとは仮定しない。
+- 既存の要求、idle、ack が残っていれば書き込まない。GRF_SOC_CON2 は上位の
+  書き込みマスクを使い、bit 12 だけを変更する。GRF_SOC_STATUS0 のbit 23と15が
+  ともに1になるのを確認し、すぐ要求を解除する。スリープ中には保持しない。
+- 応答待ちは最大4096回。失敗時も解除し、要求、idle、ackがすべて0になったかを
+  検査する。解除は最大2回、各4096回まで確認する。エラー時はサスペンドを中止する。
+  MMIO読み取り自体の停止には対応できない。フリーズや未保存データ消失のリスクがある。
+- DDR、クロック、電圧には書き込まない。CPUは通常RAMから実行する。
+  この試験だけではDDRをConfig状態へ移す条件は揃わない。
+
+PCで `kernel/f2c/test.sh` と `kernel/f2c/build.sh` を実行し、
+.kernel-build/f2c/pomera_peri.ko を試験機に転送する。
+作業を保存し外付けUSB機器を外す。前の pomera_ddr がロードされている場合だけ
+`sudo rmmod pomera_ddr` を行い、転送先で以下を実行する。
+
+```sh
+sync && sudo insmod ./pomera_peri.ko arm=1
+# 一度ふたを閉じ、約30秒後に開く
+for f in /sys/module/pomera_peri/parameters/*; do echo "${f##*/}=$(cat "$f")"; done
+sleep-diag
+sudo rmmod pomera_peri
+```
+
+attempted=Y、outcome=0 が停止・解除確認済み。outcome が -115 なら未実施、
+-11 はクロック条件不成立、-16 は既存要求等、-110 は停止応答待ちの上限、
+-5 は要求読み戻し失敗、-117 は解除未確認。異常時は再試行せず状態を確認する。

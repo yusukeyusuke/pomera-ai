@@ -30,6 +30,9 @@
 | ⑲-A | [サスペンド前後の電池消費を自動記録](sleep-log/README.md) |
 | ⑲-B | [サスペンド中の Wi-Fi 電源制御](sleep-wifi/README.md) |
 | ⑲-C | [サスペンド中のBluetooth電源制御](sleep-bt/README.md) |
+| ⑲-D | [USB給電停止の確認](sleep-diag/README.md) |
+| ⑲-E | [復帰要因の調査](sleep-diag/README.md) |
+| ⑲-F | [深いスリープの対応調査](sleep-diag/README.md) |
 | ⑳ | SDカードのバックアップ・復元自動化 |
 | ㉑ | 新しいSDカードへの環境構築自動化 |
 | ㉒ | CPU・メモリ・温度表示 |

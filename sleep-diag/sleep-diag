@@ -1,0 +1,28 @@
+#!/bin/sh
+printf 'mem_sleep: '
+cat /sys/power/mem_sleep
+printf 'VBUS now: '
+/usr/local/bin/vbus_ctl status
+file=/run/pomera-sleep-diag/latest
+[ -r "$file" ] || { echo 'No suspend pair this boot.'; exit 0; }
+awk '
+$1=="sample" {s++; t[s]=$2; ok[s]=$3; next}
+$1=="vbus" {v[s]=$2; next}
+{
+    k=$1 FS $2
+    label=substr($0,length($1 FS $2 FS $3 FS $4 FS)+1)
+    if(s==1) {a[k]=$3; b[k]=$4; names[k]=label; next}
+    if(!(k in a) || names[k]!=label || $3<a[k] || $4<b[k]) {skipped++; next}
+    e=$3-a[k]; w=$4-b[k]
+    if(e || w) {
+        if($1=="irq") irq=irq sprintf("  %s +%.0f %s\n",$2,e,label)
+        else src=src sprintf("  %s events +%.0f wakes +%.0f\n",label,e,w)
+    }
+}
+END {
+    if(s!=2 || ok[2]-ok[1]!=1) {print "No single successful suspend."; exit 1}
+    printf "Latest: %.1fs (uptime %.1f to %.1f), VBUS %s -> %s\n",t[2]-t[1],t[1],t[2],v[1],v[2]
+    print "Wake sources and IRQ changes (includes suspend/resume activity):"
+    printf "%s%s",src,irq
+    if(skipped) print "New or reset counters skipped:",skipped
+}' "$file"

@@ -85,3 +85,4 @@ DM250 の本体で一般ユーザーとして `sh kb/install.sh` を実行する
 - [サスペンド中のWi-Fi電源制御](sleep-wifi/README.md)
 
 - [サスペンド中のBluetooth電源制御](sleep-bt/README.md)
+- [USB給電・復帰要因・スリープ方式の診断](sleep-diag/README.md)

@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
- * r0: SRAM mailbox (eight words), r1: CPU, r2: budget, r3: GRF or NULL.
+ * r0: SRAM mailbox (sixteen words), r1: CPU, r2: budget, r3: GRF or NULL.
  * No stack, literals, external calls or exclusive operations.
- * CPU0 publishes 1 (release) or >=3 (abort); peers publish 1 (ready),
+ * CPU0 publishes 1 (release) or 16 (commit); peers publish 1 (ready),
  * then 2 (released) or 3 (timeout/abort).
  */
 	.arch armv7-a
@@ -25,6 +25,18 @@ rendezvous_start:
 	subs r2, r2, #1
 	bne .Lwait
 .Lanswer:
+	cmp r3, #16
+	bne .Lfinish
+	/* No peer timeout after commit: DDR may be unavailable. */
+	mov r3, #4
+	str r3, [r0, r1, lsl #2]
+	dsb sy
+.Lparked:
+	ldr r3, [r0]
+	cmp r3, #16
+	beq .Lparked
+	dsb sy
+.Lfinish:
 	cmp r3, #1
 	moveq r3, #2
 	movne r3, #3
@@ -81,8 +93,136 @@ rendezvous_start:
 	b .Lclear
 .Lacked:
 	str r3, [r0, #20]
+	/* Nonzero PCTL address selects the configuration round trip. */
+	ldr r1, [r0, #32]
+	cmp r1, #0
+	moveq r3, #1
+	beq .Lclear
+
+	/* Only proceed with VIO, VPU, GPU off and normal DDR access. */
+	ldr r2, [r0, #36]
+	ldr r3, [r2, #8]
+	and r3, r3, #14
+	cmp r3, #14
+	bne .Lunsafe
+	ldr r3, [r12, #0x148]
+	and r3, r3, #7
+	cmp r3, #4
+	bne .Lunsafe
+	ldr r3, [r1, #8]
+	str r3, [r0, #40]
+	cmp r3, #3
+	bne .Lunsafe
+	ldr r3, [r1, #0x7c]
+	str r3, [r0, #52]
+	cmp r3, #0
+	bne .Lunsafe
+
+	/* Commit: require three positive acknowledgements before CFG. */
+	mov r3, #16
+	str r3, [r0]
+	dsb sy
+	mov r2, #65536
+.Lcommit:
+	ldr r3, [r0, #4]
+	cmp r3, #4
+	ldreq r3, [r0, #8]
+	cmpeq r3, #4
+	ldreq r3, [r0, #12]
+	cmpeq r3, #4
+	beq .Lhold
+	subs r2, r2, #1
+	bne .Lcommit
+	mov r3, #10
+	b .Lclear
+
+.Lhold:
+	/* Deny hardware low-power entry, touching only SOC_CON2 bit 0. */
+	mov r3, #0x10000
+	orr r3, r3, #1
+	str r3, [r12, #0x148]
+	dsb sy
+	ldr r3, [r12, #0x148]
+	tst r3, #1
+	beq .Lguard_failed
+	ldr r3, [r1, #8]
+	cmp r3, #3
+	bne .Lguard_failed
+	/* Pre-touch SCTL/STAT translation. No stack or mailbox during CFG. */
+	mov r2, #4096
 	mov r3, #1
+	dsb sy
+	str r3, [r1, #4]
+	dsb sy
+.Lcfg_wait:
+	ldr r3, [r1, #8]
+	and r3, r3, #7
+	cmp r3, #1
+	beq .Lgo
+	subs r2, r2, #1
+	bne .Lcfg_wait
+
+	/* Late transition: wait for a stable state, never return in Config. */
+.Lrecover_cfg:
+	ldr r3, [r1, #8]
+	and r3, r3, #7
+	cmp r3, #3
+	beq .Llate
+	cmp r3, #1
+	bne .Lrecover_cfg
+	b .Lretry_go
+.Lgo:
+	mov r3, #2
+	str r3, [r1, #4]
+	dsb sy
+	mov r2, #4096
+.Laccess_wait:
+	ldr r3, [r1, #8]
+	and r3, r3, #7
+	cmp r3, #3
+	beq .Laccess
+	subs r2, r2, #1
+	bne .Laccess_wait
+	cmp r3, #1
+	bne .Lrecover_access
+.Lretry_go:
+	mov r3, #2
+	str r3, [r1, #4]
+	dsb sy
+.Lrecover_access:
+	ldr r3, [r1, #8]
+	and r3, r3, #7
+	cmp r3, #3
+	bne .Lrecover_access
+.Llate:
+	mov r2, #12
+	b .Lrestore_gate
+.Laccess:
+	dsb sy
+	mov r3, #1
+	str r3, [r0, #44]
+	mov r2, #1
+	b .Lrestore_gate
+.Lguard_failed:
+	mov r2, #11
+.Lrestore_gate:
+	mov r3, #0x10000
+	str r3, [r12, #0x148]
+	dsb sy
+	ldr r3, [r12, #0x148]
+	tst r3, #1
+	movne r2, #13
+	ldr r3, [r1, #8]
+	str r3, [r0, #48]
+	ldr r3, [r1, #0x7c]
+	str r3, [r0, #56]
+	mov r3, r2
+	b .Lclear
+.Lunsafe:
+	mov r3, #9
 .Lclear:
+	mov r1, #0x8000
+	orr r1, r1, #0x800000
 	/* Use the mailbox for the pending result, never publish it early. */
 	str r3, [r0, #28]
 	mov r2, #8192

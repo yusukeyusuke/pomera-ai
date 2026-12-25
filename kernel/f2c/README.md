@@ -241,3 +241,77 @@ leader が3なら合流待ち失敗、4は既存要求等、5は要求読み戻�
 成立を確認。要求レジスターは0x1084から0x0084へ戻り、idleとackも解除された。
 サスペンド記録は75.8秒でSSH再接続を確認。PERI停止はサスペンド開始前の短時間のみ。
 F2-B単独待機のカウンターは491のまま。DDR停止への対応、電流低下、反復安定性は未検証。
+
+## 2026-12-26 DDRの設定モード往復試験
+
+F2-B試験機専用。更新版 pomera_park.ko を cycle.ko として転送する。
+config_cycle=1 と peri=1 と arm=1 の明示時のみ、次の s2idle の前に1回、
+SCTLで Access → Config → Access の遷移を要求する。MCFG1とMCFGには書き込まない。
+自己リフレッシュはまだ有効化しない。既存の2モードも選択可能。
+
+1. 4コアがSRAM上で合流し、PERIのidleとackを確認する。VIO、VPU、GPUの
+   電源オフ、GRFの下位3ビット、PCTLのAccess、MCFG1=0も必要。
+2. CPU0が追加の合図を出し、CPU1〜3の全員が独自のタイムアウトを解除したと
+   応答してから先に進む。合図が揃わない場合はDDRを操作しない。
+3. GRF_SOC_CON2のbit 0で自動低電力要求を一時抑止し、Accessを再確認する。
+   CFGとGOの間は、命令列からの明示的なデータアクセスをPCTLに限定する。
+   Accessを確認したらGRFの抑止を解除し、PERIを戻してから各CPUを解放する。
+4. 4096回のポーリングを超えた場合は異常扱い。Configで止まった場合にGOを再要求する。
+   Accessが確認できなければ、他コアを通常RAMへ戻さずSRAMで待ち続ける。
+   MMIO停止、ページテーブル参照、キャッシュの動作などによってもフリーズし得る。
+   強制電源断によるデータ消失の可能性があるため、日常用カードでは実施しない。
+
+試験機で作業を保存し、USB機器を外す。CPU0単独待機は無効にしておく。
+以前の pomera_park が残っている場合のみ外してから、転送先で以下を実行する。
+
+```sh
+sync && sudo insmod ./cycle.ko arm=1 peri=1 config_cycle=1
+# 一度だけふたを閉じ、約30秒後に開く
+for f in /sys/module/pomera_park/parameters/*; do echo "${f##*/}=$(cat "$f")"; done
+sleep-diag
+sudo rmmod pomera_park
+```
+
+同時試験の成功条件に加えて config_cycle=Y、before=3、config_seen=1、after=3、
+cfg_before=cfg_after=0 を確認する。leader=9 は前提不一致、10 は追加合流失敗、
+11 は抑止確認失敗、12 は遷移遅延または未成立、13 は抑止解除の未確認。
+失敗時は再試行せず結果を保存する。
+
+PC上でリンク後の832バイトをエミュレート。初回にPERI解除判定用のマスクが
+上書きされる不具合を検出し、解除時にマスクを再設定して修正した。
+既存64ケースと、DDR試験の24順列、拒否・復旧8例、Accessに戻らない1例を検証。
+最後のケースでは模擬実行の上限まで4コアがSRAM内に留まったことを確認した。
+
+実機初回は leader=9 で中止。PERIの要求は0x1084から0x0084に戻り、idleとackの
+解除も確認した。SCTLへの書き込みには到達せず、サスペンドは不成立。
+前提条件を順に調べるため、未取得の before も0になる。STAT=0とは断定できない。
+
+### 読み取りだけで前提条件を比較する
+
+更新版を observe.ko として転送。既存の pomera_park を外してから実行する。
+
+```sh
+sudo insmod ./observe.ko observe=1
+# 一度ふたを閉じて約30秒後に開く
+for f in /sys/module/pomera_park/parameters/*; do echo "${f##*/}=$(cat "$f")"; done
+sleep-diag
+sudo rmmod pomera_park
+```
+
+observe は arm、peri、config_cycle と併用できない。SRAM待避や停止要求を行わず、
+自ドライバーの suspend_noirq と最初の machine_suspend 入口で読み取る。
+attempted と sampled がともに Y なら、以下の2列を比較できる。
+outcome=0 は採取完了を示す。サスペンドの成否は sleep-diag で別途確認する。
+
+| 対象 | noirq | 待機入口 | 往復試験の必要値 |
+|---|---|---|---|
+| PMU電源状態 bits 3:1 | early_pd | late_pd | 14 |
+| GRF_SOC_CON2 bits 2:0 | early_gate | late_gate | 4 |
+| PCTL STAT | before | after | 3 |
+| PCTL MCFG1 | cfg_before | cfg_after | 0 |
+
+実機で36.5秒のサスペンドとSSH復帰を確認。電源状態は6 → 14で、
+VIOのbit 3だけが後から立った。GRFは4 → 4、STATは3 → 3、MCFG1は0 → 0。
+この回では suspend_noirq 時点でVIOが通電中だった。前回の拒否と整合するが、
+PERI停止中の同時測定ではない。次はVIO停止後に試験処理が呼ばれる順序を
+読み取りだけで検証し、VIOの電源条件は維持する。

@@ -66,6 +66,71 @@ class Peripheral:
                 self.status = 0
 
 
+PCTL, PMU = 0x20004000, 0x100a0000
+
+
+class Controller(Peripheral):
+    def __init__(self, mode):
+        super().__init__(mode)
+        self.state = 3
+        self.count = 0
+        self.commands = []
+
+    def setup(self, u):
+        u.mem_write(BOX + 32, struct.pack("<II", PCTL, PMU))
+        u.mmio_map(PMU, 4096, self.domains, None, self.forbidden, None)
+        u.mmio_map(PCTL, 4096, self.status_read, None, self.command, None)
+
+    def domains(self, u, offset, size, _):
+        assert offset == 8 and size == 4
+        return 6 if self.mode == "vio" else 14
+
+    def forbidden(self, *args):
+        raise AssertionError("unexpected PMU write")
+
+    def status_read(self, u, offset, size, _):
+        assert offset in (8, 124) and size == 4
+        if offset == 124:
+            return int(self.mode == "enabled")
+        if self.mode == "wrong":
+            return 5
+        if self.count:
+            self.count -= 1
+            if not self.count:
+                self.state = {2: 1, 4: 3}[self.state]
+        return self.state
+
+    def command(self, u, offset, size, value, _):
+        assert offset == 4 and size == 4 and self.control == 0x1085
+        assert struct.unpack("<4I", u.mem_read(BOX, 16)) == (16, 4, 4, 4)
+        assert self.status == READY
+        self.commands.append(value)
+        if value == 1:
+            assert self.state == 3
+            if self.mode != "ignored":
+                self.state = 2
+                self.count = 4100 if self.mode == "latecfg" else 3
+        else:
+            assert value == 2 and self.state == 1
+            if self.mode == "never" or (self.mode == "repeat" and len(self.commands) == 2):
+                return
+            self.state = 4
+            self.count = 4100 if self.mode == "latego" else 3
+
+    def write(self, u, offset, size, value, _):
+        assert size == 4 and offset == 0x148 and self.state == 3
+        if not self.writes:
+            return super().write(u, offset, size, value, None)
+        self.writes.append(value)
+        if value in (0x10001, 0x10000):
+            assert struct.unpack("<4I", u.mem_read(BOX, 16)) == (16, 4, 4, 4)
+            if self.mode != "guard":
+                self.control = 0x1084 | (value & 1)
+        else:
+            assert value == 0x10000000 and self.control == 0x1084
+            self.control, self.status = 0x84, 0
+
+
 def trial(order, code, budget=96, device=None):
     u = Uc(UC_ARCH_ARM, UC_MODE_ARM)
     u.mem_map(BASE, 8192)
@@ -73,6 +138,9 @@ def trial(order, code, budget=96, device=None):
     u.mem_protect(CODE, 4096, UC_PROT_READ | UC_PROT_EXEC)
     if device:
         u.mmio_map(GRF, 4096, device.read, None, device.write, None)
+    ddr = isinstance(device, Controller)
+    if ddr:
+        device.setup(u)
     cores = {}
     for cpu in order:
         for reg, value in [(UC_ARM_REG_PC, CODE), (UC_ARM_REG_LR, END),
@@ -94,7 +162,15 @@ def trial(order, code, budget=96, device=None):
             cores[cpu] = u.context_save()
         if len(results) == len(order):
             break
+    if ddr and device.mode == "never":
+        assert not results and device.state == 1 and device.status == READY
+        assert struct.unpack("<4I", u.mem_read(BOX, 16)) == (16, 4, 4, 4)
+        return
     assert len(results) == len(order)
+    if ddr:
+        assert not any(u.mem_read(BASE, 16)) and not any(u.mem_read(BOX + 64, 4016))
+        assert device.state == 3 and device.control == 0x84 and device.status == 0
+        return results, struct.unpack("<16I", u.mem_read(BOX, 64))
     if device:
         assert not any(u.mem_read(BASE, 16)) and not any(u.mem_read(BOX + 32, 4048))
         return results, struct.unpack("<8I", u.mem_read(BOX, 32))
@@ -129,3 +205,18 @@ for mode, leader, writes in [("busy", 4, 0), ("stale", 4, 0), ("noecho", 5, 2),
     if writes:
         assert dev.control == 0x84 and dev.status == (READY if mode == "stuck" else 0)
 print("Combined: 24 orders, 4 missing-core and 8 peripheral cases passed")
+for order in itertools.permutations(range(4)):
+    dev = Controller("ok")
+    result, box = trial(order, code, device=dev)
+    assert dev.commands == [1, 2] and not any(result.values())
+    assert box[:8] == (1, 2, 2, 2, 0x1084, READY, 0x84, 0)
+    assert box[10:15] == (3, 1, 3, 0, 0)
+for mode, leader, commands in [
+        ("vio", 9, []), ("enabled", 9, []), ("wrong", 9, []),
+        ("guard", 11, []), ("ignored", 12, [1]), ("latecfg", 12, [1, 2]),
+        ("latego", 12, [1, 2]), ("repeat", 12, [1, 2, 2])]:
+    dev = Controller(mode)
+    result, box = trial(range(4), code, device=dev)
+    assert box[0] == leader and all(result.values()) and dev.commands == commands, mode
+trial(range(4), code, device=Controller("never"))
+print("DDR: 24 orders, 8 rejection/recovery cases and permanent stall passed")

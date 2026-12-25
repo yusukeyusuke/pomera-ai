@@ -9,10 +9,11 @@
 #include <linux/sram.h>
 #include <linux/stop_machine.h>
 #include <linux/suspend.h>
+#include <trace/events/power.h>
 #include "rendezvous.h"
 
 #define NAME "pomera-park-test"
-#define MAIL_BYTES 32
+#define MAIL_BYTES 64
 
 struct meeting {
 	int (*run)(void __iomem *box, unsigned int cpu,
@@ -22,13 +23,21 @@ struct meeting {
 };
 
 static struct platform_device *pdev;
-static bool arm, attempted, peri;
-static void __iomem *grf, *cru;
+static bool arm, attempted, peri, config_cycle;
+static void __iomem *grf, *cru, *pctl, *pmu;
+static unsigned int before, config_seen, after, cfg_before, cfg_after;
 static unsigned int requested, active, released, final, leader;
 
 static int outcome = -EINPROGRESS;
 static unsigned int completed, code_bytes, mail_offset;
 
+module_param(config_cycle, bool, 0444);
+MODULE_PARM_DESC(config_cycle, "Request a single Config to Access round trip");
+module_param(before, uint, 0444);
+module_param(config_seen, uint, 0444);
+module_param(after, uint, 0444);
+module_param(cfg_before, uint, 0444);
+module_param(cfg_after, uint, 0444);
 module_param(peri, bool, 0444);
 MODULE_PARM_DESC(peri, "Include PERI at noirq instead of CPU-only late suspend");
 module_param(requested, uint, 0444);
@@ -45,10 +54,34 @@ module_param(completed, uint, 0444);
 module_param(code_bytes, uint, 0444);
 module_param(mail_offset, uint, 0444);
 
+static bool observe, sampled;
+static unsigned int early_pd, early_gate, late_pd, late_gate;
+module_param(observe, bool, 0444);
+MODULE_PARM_DESC(observe, "Read only at noirq and first s2idle entry");
+module_param(sampled, bool, 0444);
+module_param(early_pd, uint, 0444);
+module_param(early_gate, uint, 0444);
+module_param(late_pd, uint, 0444);
+module_param(late_gate, uint, 0444);
+
+static void observe_entry(void *unused, const char *action, int val, bool start)
+{
+	if (!start || val != PM_SUSPEND_TO_IDLE ||
+	    strcmp(action, "machine_suspend") || !attempted || sampled)
+		return;
+	late_pd = readl(pmu + 8) & 14;
+	late_gate = readl(grf + 0x148) & 7;
+	after = readl(pctl + 8);
+	cfg_after = readl(pctl + 0x7c);
+	outcome = 0;
+	sampled = true;
+}
+
 static int join_meeting(void *data)
 {
 	struct meeting *m = data;
 	unsigned int cpu = raw_smp_processor_id();
+	unsigned long flags;
 
 	if (cpu >= 4 || !irqs_disabled() || num_online_cpus() != 4)
 		return -EINVAL;
@@ -57,12 +90,17 @@ static int join_meeting(void *data)
 		if ((readl(cru + 0xd8) & BIT(1)) ||
 		    (readl(cru + 0xe0) & BIT(3)) ||
 		    (readl(cru + 0xf4) & BIT(15)) ||
-		    (readl(cru + 0xe4) & BIT(4))) {
+		    (readl(cru + 0xe4) & BIT(4)) ||
+		    (config_cycle && (readl(cru + 0xe4) & BIT(7)))) {
 			writel(8, m->mail);
 			return -EAGAIN;
 		}
 	}
+	/* Keep FIQ out of the SRAM window and preserve entry flags. */
+	local_save_flags(flags);
+	local_fiq_disable();
 	m->rc[cpu] = m->run(m->mail, cpu, cpu && peri ? 524288 : 65536, grf);
+	local_irq_restore(flags);
 	return m->rc[cpu] ? -ETIMEDOUT : 0;
 }
 
@@ -98,11 +136,29 @@ static int try_meeting(struct gen_pool *code, struct gen_pool *data)
 	for (i = 0; i < MAIL_BYTES / 4; i++)
 		if (readl(m.mail + 4 * i))
 			goto free_mail;
+	if (config_cycle) {
+		writel((unsigned long)pctl, m.mail + 32);
+		writel((unsigned long)pmu, m.mail + 36);
+		if (readl(m.mail + 32) != (unsigned long)pctl ||
+		    readl(m.mail + 36) != (unsigned long)pmu)
+			goto free_mail;
+	}
 	m.run = sram_exec_copy(code, (void *)page, rendezvous_start, code_bytes);
 	if (!m.run)
 		goto free_mail;
 	ret = stop_machine(join_meeting, &m, cpu_online_mask);
+	writel(0, m.mail + 32);
+	writel(0, m.mail + 36);
 	leader = readl(m.mail);
+	before = readl(m.mail + 40);
+	config_seen = readl(m.mail + 44);
+	after = readl(m.mail + 48);
+	cfg_before = readl(m.mail + 52);
+	cfg_after = readl(m.mail + 56);
+	if (config_cycle && !ret &&
+	    (before != 3 || config_seen != 1 || after != 3 ||
+	     cfg_before || cfg_after || leader != 1))
+		ret = -EIO;
 	requested = readl(m.mail + 16);
 	active = readl(m.mail + 20);
 	released = readl(m.mail + 24);
@@ -160,11 +216,19 @@ static int park_suspend(struct device *dev)
 
 static int park_late(struct device *dev)
 {
-	return peri ? 0 : park_suspend(dev);
+	return peri || observe ? 0 : park_suspend(dev);
 }
 
 static int park_noirq(struct device *dev)
 {
+	if (observe && !attempted &&
+	    pm_suspend_target_state == PM_SUSPEND_TO_IDLE) {
+		early_pd = readl(pmu + 8) & 14;
+		early_gate = readl(grf + 0x148) & 7;
+		before = readl(pctl + 8);
+		cfg_before = readl(pctl + 0x7c);
+		attempted = true;
+	}
 	return peri ? park_suspend(dev) : 0;
 }
 
@@ -189,6 +253,10 @@ static struct platform_driver park_driver = {
 
 static void unmap_regs(void)
 {
+	if (pctl)
+		iounmap(pctl);
+	if (pmu)
+		iounmap(pmu);
 	if (cru)
 		iounmap(cru);
 	if (grf)
@@ -199,13 +267,22 @@ static int __init park_init(void)
 {
 	int ret;
 
-	if (!arm || !of_machine_is_compatible("kingjim,pomera-dm250") ||
+	if (arm == observe || (observe && peri) || (config_cycle && !peri) ||
+	    !of_machine_is_compatible("kingjim,pomera-dm250") ||
 	    !of_machine_is_compatible("rockchip,rk3128"))
 		return -ENODEV;
-	if (peri) {
+	if (peri || observe) {
 		grf = ioremap(0x20008000, SZ_4K);
 		cru = ioremap(0x20000000, SZ_4K);
 		if (!grf || !cru) {
+			unmap_regs();
+			return -ENOMEM;
+		}
+	}
+	if (config_cycle || observe) {
+		pctl = ioremap(0x20004000, SZ_4K);
+		pmu = ioremap(0x100a0000, SZ_4K);
+		if (!pctl || !pmu) {
 			unmap_regs();
 			return -ENOMEM;
 		}
@@ -216,9 +293,16 @@ static int __init park_init(void)
 		return ret;
 	}
 	pdev = platform_device_register_simple(NAME, PLATFORM_DEVID_NONE, NULL, 0);
-	if (!IS_ERR(pdev))
-		return 0;
-	ret = PTR_ERR(pdev);
+	if (!IS_ERR(pdev)) {
+		if (!observe)
+			return 0;
+		ret = register_trace_suspend_resume(observe_entry, NULL);
+		if (!ret)
+			return 0;
+		platform_device_unregister(pdev);
+	} else {
+		ret = PTR_ERR(pdev);
+	}
 	platform_driver_unregister(&park_driver);
 	unmap_regs();
 	return ret;
@@ -226,6 +310,10 @@ static int __init park_init(void)
 
 static void __exit park_exit(void)
 {
+	if (observe) {
+		unregister_trace_suspend_resume(observe_entry, NULL);
+		tracepoint_synchronize_unregister();
+	}
 	platform_device_unregister(pdev);
 	platform_driver_unregister(&park_driver);
 	unmap_regs();

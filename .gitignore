@@ -11,3 +11,5 @@
 *.pem
 *.key
 *.before*
+
+/.kernel-build/

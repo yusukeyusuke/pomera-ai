@@ -1,0 +1,63 @@
+#!/bin/sh
+# pomera-ai: suspend Bluetooth
+set -eu
+export LC_ALL=C
+power=/usr/local/bin/bluetooth_power
+wifi=/usr/local/bin/wifi_power
+node=/sys/firmware/devicetree/base/serial@20060000/bluetooth
+adapters=/sys/class/bluetooth
+state=/run/pomera-sleep-bt.restore
+report=/run/pomera-sleep-bt.last
+umask 077
+hardware() { timeout -k 1 15 "$power" "$1"; }
+powered() {
+    for hci in "$adapters"/hci*; do
+        [ "$(readlink -f "$hci/device/of_node")" = "$node" ] || continue
+        value=$(busctl --system --timeout=3s get-property org.bluez "/org/bluez/${hci##*/}" org.bluez.Adapter1 Powered) || return 1
+        [ "$value" = 'b true' ] && return 0
+    done
+    return 1
+}
+record() {
+    printf '%s %s wifi=%s bt=%s %s\n' "$(date -Iseconds)" "$1" \
+        "$("$wifi" status || echo unknown)" "$(hardware status || echo unknown)" "$2" >> "$report"
+}
+restore() {
+    for attempt in 1 2; do
+        if hardware on && [ "$(hardware status)" = on ]; then
+            rm -f "$state"
+            record "$1" restored
+            return 0
+        fi
+        sleep 1
+    done
+    record "$1" restore-failed
+    echo 'Bluetooth restore failed. Run sudo bluetooth_power on.' >&2
+    return 1
+}
+case ${1:-} in
+    check)
+        if [ "$(hardware status)" = on ] && powered; then
+            echo 'Ready: internal Bluetooth powered'
+        else
+            echo 'Bluetooth off or unavailable; will skip'
+        fi ;;
+    pre)
+        : > "$report"
+        chmod 644 "$report"
+        if [ -f "$state" ]; then record pre pending; exit 0; fi
+        if [ "$(hardware status)" != on ] || ! powered; then
+            record pre skipped
+            exit 0
+        fi
+        : > "$state"
+        if hardware off && [ "$(hardware status)" = off ]; then
+            record pre stopped
+        else
+            echo 'Bluetooth shutdown failed; restoring immediately' >&2
+            restore pre
+        fi ;;
+    post)
+        if [ -f "$state" ]; then restore post; else record post unchanged; fi ;;
+    *) exit 2 ;;
+esac

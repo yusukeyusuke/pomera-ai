@@ -236,3 +236,8 @@ echo 1 | sudo tee /sys/module/pomera_sram/parameters/enabled
 requested のbit 12が1、active が0x808000、releasedのbit 12とfinalのbit 23・15が0。
 leader が3なら合流待ち失敗、4は既存要求等、5は要求読み戻し失敗、6は応答なし、
 7は解除未確認、8はクロック条件不成立。異常時は再実行せず記録を確認する。
+
+実機1回で同時試験に成功。全4コアが完了し、CPU0はPERIの要求とidle・ackの
+成立を確認。要求レジスターは0x1084から0x0084へ戻り、idleとackも解除された。
+サスペンド記録は75.8秒でSSH再接続を確認。PERI停止はサスペンド開始前の短時間のみ。
+F2-B単独待機のカウンターは491のまま。DDR停止への対応、電流低下、反復安定性は未検証。

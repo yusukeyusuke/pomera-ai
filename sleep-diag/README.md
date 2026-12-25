@@ -48,3 +48,26 @@ RK3128 用の電源管理実装、RAM保持と復帰経路の確認が次の調�
 gpio-keys のイベントと Power Button の割り込みが各2増加。Lid Switch の増加は表示されず、
 wakeup_count の増加も観測されなかった。復帰原因とWi-Fiの自動接続成否は特定できない。
 消費量4mAhは短時間のため比較対象外。再起動前の診断記録は残っていない。
+
+## ⑲-F 実機カーネルの調査（2026-12-25）
+
+実機の Linux 6.18.63-g949ac8dac477 と一致する公開コミットを確認した。
+実機のルート compatible は kingjim,pomera-dm250 と rockchip,rk3128。
+PMU は rockchip,rk3128-pmu。mem_sleep は [s2idle] のみ。
+
+- [現行 pm.c](https://github.com/ichinomoto/linux/blob/949ac8dac477f27f4ce4c8b85981f7296f12f64b/arch/arm/mach-rockchip/pm.c#L277-L338)
+  の rockchip_suspend_init() は RK3128 で明示的に return し、suspend_set_ops() に到達しない。
+  この分岐を削っても対応表にあるのは RK3288 PMU だけ。RK3288 の復帰コードやレジスター設定の流用は避ける。
+  systemd の設定や起動引数だけでは deep を追加できない。
+- [現行ボード定義](https://github.com/ichinomoto/linux/blob/949ac8dac477f27f4ce4c8b85981f7296f12f64b/arch/arm/boot/dts/rockchip/rk3128-pomera-dm250.dts)
+  には電源ボタンとふたの wakeup-source がある。deep での復帰可否は未確認。
+  Wi-Fi 用 SDIO の keep-power-in-suspend は電源保持を許可する設定で、実際の通電の証拠にはならない。
+- [旧 dm250_dev の RK312x 実装](https://github.com/ichinomoto/dm200_debian_kernel/blob/fa1449cb3ee197247c163383a1eb7dcef0bc0698/arch/arm/mach-rockchip/pm-rk312x.c#L1038-L1074)
+  は rockchip,ctrbits を読み、PLL、レジスター、SRAM 上で動く DDR・バス・電圧制御の処理を登録する。
+  [旧設定](https://github.com/ichinomoto/dm200_debian_kernel/blob/fa1449cb3ee197247c163383a1eb7dcef0bc0698/arch/arm/configs/dm250_defconfig)
+  は CONFIG_SUSPEND と CONFIG_PIE が有効。旧 DM250 実機の ctrbits 値と到達した低電力状態は未確認。
+
+次の検証では旧版の起動時デバイスツリーから ctrbits と電源制御の設定を取得し、
+旧版の分岐と照合する。移植試験は起動用SDの複製で行い、復帰失敗時に元のカードで起動できるようにする。
+RAM保持、電源ボタン・ふたでの復帰、SD読み書きと無線復旧を確認してから同条件の長時間放電で比較する。
+今回はソース調査のみ。deep の動作や電流削減は未検証。

@@ -198,3 +198,41 @@ completed はCPUごとの完了ビット、mail_offset はSRAM先頭からのバ
 共有領域は先頭から16バイトの位置。17.1秒のサスペンド後にSSHで再接続できた。
 F2-BのCPU0待機カウンターも試験前433から491に増加した。PERIとの同時試験、
 DDR設定の変更、電流への影響、長時間の安定性は未検証。
+
+## 2026-12-26 4コアのSRAM待避とPERIの同時試験
+
+更新版 pomera_park.ko は peri=1 を追加した場合だけ suspend_noirq で
+4コアの合流とPERI停止・解除を続けて行う。未指定では従来のCPU単独試験になる。
+試験機へは旧ファイルと区別して combined.ko の名前で転送する。
+
+- CPU0は3コアの到着を確認後、SRAMからGRFのPERI要求ビットだけを操作する。
+  ackとidleの成立を待ち、直後に解除する。要求が読み戻せない場合や応答待ちが
+  4096回に達した場合も解除処理に進む。解除は最大2回、各4096回まで確認する。
+- CPU1〜3は最大524288回、SRAM内で解除通知を待つ。タイムアウトすれば失敗扱い。
+  MMIOアクセス自体の停止や実時間での応答上限は保証できない。
+  DDRには書き込まない。DDRを停止した状態ではこのタイムアウト処理は使えない。
+- CPU0の単独待機と実行ページが重なるので試験時は無効にする。
+  F2-Bの s2idle prepare は suspend_noirq より先にこのページを確保するためである。
+
+PCでは kernel/f2c/test_park.sh でリンク後の376バイトのARM命令列を検査。
+CPU単独28通りに加え、同時試験の24順列、1コア欠落4通り、バスの異常・再試行8通りに合格。
+模擬GRF書き込み時に3コアが到着済みで、CPU0がまだ解除を通知していないことも検査する。
+
+試験SDで作業を保存し、外付けUSB機器を外す。以前の試験用モジュールが残っていれば
+先に外してから、転送先で次を実行する。初期値は単独待機無効。
+
+```sh
+echo 0 | sudo tee /sys/module/pomera_sram/parameters/enabled
+sync && sudo insmod ./combined.ko arm=1 peri=1
+# 一度ふたを閉じ、約30秒後に開く
+for f in /sys/module/pomera_park/parameters/*; do echo "${f##*/}=$(cat "$f")"; done
+sleep-diag
+sudo rmmod pomera_park
+# 試験前に単独待機を有効にしていた場合のみ戻す
+echo 1 | sudo tee /sys/module/pomera_sram/parameters/enabled
+```
+
+成功時は peri=Y、attempted=Y、outcome=0、completed=15、leader=1。
+requested のbit 12が1、active が0x808000、releasedのbit 12とfinalのbit 23・15が0。
+leader が3なら合流待ち失敗、4は既存要求等、5は要求読み戻し失敗、6は応答なし、
+7は解除未確認、8はクロック条件不成立。異常時は再実行せず記録を確認する。

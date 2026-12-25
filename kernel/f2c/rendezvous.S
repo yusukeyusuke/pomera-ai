@@ -148,6 +148,10 @@ rendezvous_start:
 	ldr r3, [r1, #8]
 	cmp r3, #3
 	bne .Lguard_failed
+	/* Tag the aligned mailbox pointer until Access, without using RAM. */
+	ldr r3, [r0, #60]
+	cmp r3, #1
+	orreq r0, r0, #1
 	/* Pre-touch SCTL/STAT translation. No stack or mailbox during CFG. */
 	mov r2, #4096
 	mov r3, #1
@@ -158,7 +162,7 @@ rendezvous_start:
 	ldr r3, [r1, #8]
 	and r3, r3, #7
 	cmp r3, #1
-	beq .Lgo
+	beq .Lprobe
 	subs r2, r2, #1
 	bne .Lcfg_wait
 
@@ -171,6 +175,29 @@ rendezvous_start:
 	cmp r3, #1
 	bne .Lrecover_cfg
 	b .Lretry_go
+.Lprobe:
+	tst r0, #1
+	beq .Lgo
+	/* Only test bit 0 in Config. Never issue GO with a nonzero MCFG1. */
+	ldr r3, [r1, #0x7c]
+	cmp r3, #0
+	bne .Lprobe_failed
+	mov r3, #1
+	str r3, [r1, #0x7c]
+	dsb sy
+	ldr r3, [r1, #0x7c]
+	cmp r3, #1
+	addeq r0, r0, #1
+	beq .Lundo
+.Lprobe_failed:
+	orr r0, r0, #3
+.Lundo:
+	mov r3, #0
+	str r3, [r1, #0x7c]
+	dsb sy
+	ldr r3, [r1, #0x7c]
+	cmp r3, #0
+	bne .Lprobe_failed
 .Lgo:
 	mov r3, #2
 	str r3, [r1, #4]
@@ -199,13 +226,17 @@ rendezvous_start:
 	b .Lrestore_gate
 .Laccess:
 	dsb sy
+	bic r2, r0, #3
 	mov r3, #1
-	str r3, [r0, #44]
+	str r3, [r2, #44]
 	mov r2, #1
 	b .Lrestore_gate
 .Lguard_failed:
 	mov r2, #11
 .Lrestore_gate:
+	and r3, r0, #3
+	bic r0, r0, #3
+	str r3, [r0, #60]
 	mov r3, #0x10000
 	str r3, [r12, #0x148]
 	dsb sy

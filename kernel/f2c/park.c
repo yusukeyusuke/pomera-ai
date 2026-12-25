@@ -33,6 +33,11 @@ static unsigned int requested, active, released, final, leader;
 static int outcome = -EINPROGRESS;
 static unsigned int completed, code_bytes, mail_offset;
 
+static bool sr_probe;
+static unsigned int probe_state;
+module_param(sr_probe, bool, 0444);
+MODULE_PARM_DESC(sr_probe, "Test SR_IDLE readback and restore before GO");
+module_param(probe_state, uint, 0444);
 module_param(config_cycle, bool, 0444);
 MODULE_PARM_DESC(config_cycle, "Request a single Config to Access round trip");
 module_param(before, uint, 0444);
@@ -139,9 +144,11 @@ static int try_meeting(struct gen_pool *code, struct gen_pool *data)
 		if (readl(m.mail + 4 * i))
 			goto free_mail;
 	if (config_cycle) {
+		writel(sr_probe, m.mail + 60);
 		writel((unsigned long)pctl, m.mail + 32);
 		writel((unsigned long)pmu, m.mail + 36);
-		if (readl(m.mail + 32) != (unsigned long)pctl ||
+		if (readl(m.mail + 60) != sr_probe ||
+		    readl(m.mail + 32) != (unsigned long)pctl ||
 		    readl(m.mail + 36) != (unsigned long)pmu)
 			goto free_mail;
 	}
@@ -157,6 +164,9 @@ static int try_meeting(struct gen_pool *code, struct gen_pool *data)
 	after = readl(m.mail + 48);
 	cfg_before = readl(m.mail + 52);
 	cfg_after = readl(m.mail + 56);
+	probe_state = readl(m.mail + 60);
+	if (sr_probe && !ret && probe_state != 2)
+		ret = -EIO;
 	if (config_cycle && !ret &&
 	    (before != 3 || config_seen != 1 || after != 3 ||
 	     cfg_before || cfg_after || leader != 1))
@@ -310,7 +320,8 @@ static int __init park_init(void)
 {
 	int ret;
 
-	if ((after_vio && !observe && !config_cycle) ||
+	if ((sr_probe && !config_cycle) ||
+	    (after_vio && !observe && !config_cycle) ||
 	    (config_cycle && !after_vio))
 		return -EINVAL;
 	if (arm == observe || (observe && peri) || (config_cycle && !peri) ||

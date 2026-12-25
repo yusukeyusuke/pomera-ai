@@ -355,3 +355,34 @@ MCFG1は前後とも0。PERI要求は0x1084 → 0x0084に戻り、idleとackも�
 このモードでは観測専用の sampled、early_pd、late_pd は使わない。
 試験は1回限りで、モジュールを外すまでリンクは残る。自己リフレッシュの
 有効化、消費電流の変化、繰り返しの安定性は未検証。
+
+### 2026-12-26 Config内だけでSR_IDLEを書き戻す
+
+32GBのF2-B試験機専用。更新版を sr.ko として転送。通常の往復試験には
+MCFG1への書き込みはない。追加の sr_probe=1 でのみ、Configに入ってから
+MCFG1全体が0であることを再確認し、1を書いて読み戻し、直ちに0に戻す。
+旧実装のbit 31は立てない。1のままGOを発行せず、GRFの抑止も継続する。
+これは設定レジスターの読み書きの試験で、実際の自己リフレッシュ動作は測れない。
+
+0を読み戻せない間はSRAM内で復元を繰り返す。フリーズや強制電源断による
+データ消失の可能性がある。作業を保存し、USB機器を外して以前の
+pomera_park をアンロードする。自動ロードは設定しない。
+
+```sh
+echo 0 | sudo tee /sys/module/pomera_sram/parameters/enabled && sync && sudo insmod ./sr.ko arm=1 peri=1 config_cycle=1 after_vio=1 sr_probe=1
+# 一度だけふたを閉じて約30秒後に開く
+for f in /sys/module/pomera_park/parameters/*; do echo "${f##*/}=$(cat "$f")"; done
+sleep-diag
+sudo rmmod pomera_park
+```
+
+往復試験の成功条件に加えて sr_probe=Y、probe_state=2 を確認する。
+0と1は書き戻し成功の記録なし、3は読み戻し不一致または復元の再試行あり。
+失敗時は再実行しない。リンク後の936バイトで既存の模擬試験に加え、
+CPU起動24順列、異常10例、0に戻らない1例を検証。最後の例では模擬実行の
+上限までGOを発行せず、全コアがSRAM内に留まった。
+
+F2-B実機で1回成功。probe_state=2、cfg_before=cfg_after=0、
+STATは3 → 1 → 3、leader=1、completed=15、outcome=0。
+PERIの解除と32.8秒のサスペンド後のSSH再接続を確認。
+サスペンド中はSR_IDLE=1を維持しておらず、低電力状態への移行と電流は未測定。

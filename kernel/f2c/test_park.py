@@ -75,8 +75,12 @@ class Controller(Peripheral):
         self.state = 3
         self.count = 0
         self.commands = []
+        self.probe = False
+        self.cfg = int(mode == "enabled")
+        self.changes = []
 
     def setup(self, u):
+        u.mem_write(BOX + 60, struct.pack("<I", self.probe))
         u.mem_write(BOX + 32, struct.pack("<II", PCTL, PMU))
         u.mmio_map(PMU, 4096, self.domains, None, self.forbidden, None)
         u.mmio_map(PCTL, 4096, self.status_read, None, self.command, None)
@@ -91,7 +95,7 @@ class Controller(Peripheral):
     def status_read(self, u, offset, size, _):
         assert offset in (8, 124) and size == 4
         if offset == 124:
-            return int(self.mode == "enabled")
+            return self.cfg
         if self.mode == "wrong":
             return 5
         if self.count:
@@ -101,9 +105,20 @@ class Controller(Peripheral):
         return self.state
 
     def command(self, u, offset, size, value, _):
-        assert offset == 4 and size == 4 and self.control == 0x1085
+        assert offset in (4, 124) and size == 4 and self.control == 0x1085
         assert struct.unpack("<4I", u.mem_read(BOX, 16)) == (16, 4, 4, 4)
         assert self.status == READY
+        if offset == 124:
+            assert self.probe and self.state == 1 and self.commands == [1]
+            assert value == int(not self.changes)
+            if len(self.changes) < 4:
+                self.changes.append(value)
+            if self.mode == "nochange" or (not value and
+                    (self.mode == "sticky" or (self.mode == "retryzero" and len(self.changes) == 2))):
+                return
+            self.cfg = value
+            return
+        assert self.cfg == 0
         self.commands.append(value)
         if value == 1:
             assert self.state == 3
@@ -162,7 +177,7 @@ def trial(order, code, budget=96, device=None):
             cores[cpu] = u.context_save()
         if len(results) == len(order):
             break
-    if ddr and device.mode == "never":
+    if ddr and device.mode in ("never", "sticky"):
         assert not results and device.state == 1 and device.status == READY
         assert struct.unpack("<4I", u.mem_read(BOX, 16)) == (16, 4, 4, 4)
         return
@@ -220,3 +235,25 @@ for mode, leader, commands in [
     assert box[0] == leader and all(result.values()) and dev.commands == commands, mode
 trial(range(4), code, device=Controller("never"))
 print("DDR: 24 orders, 8 rejection/recovery cases and permanent stall passed")
+
+for order in itertools.permutations(range(4)):
+    dev = Controller("ok")
+    dev.probe = True
+    result, box = trial(order, code, device=dev)
+    assert not any(result.values()) and dev.changes == [1, 0]
+    assert dev.commands == [1, 2] and box[10:] == (3, 1, 3, 0, 0, 2)
+for mode, changes, state in [
+        ("vio", [], 1), ("enabled", [], 1), ("wrong", [], 1),
+        ("guard", [], 0), ("latecfg", [], 1), ("ignored", [], 1),
+        ("nochange", [1, 0], 3), ("retryzero", [1, 0, 0], 3),
+        ("latego", [1, 0], 2), ("repeat", [1, 0], 2)]:
+    dev = Controller(mode)
+    dev.probe = True
+    result, box = trial(range(4), code, device=dev)
+    assert dev.changes == changes and box[15] == state, (mode, box)
+    assert box[0] != 1 or state == 3
+dev = Controller("sticky")
+dev.probe = True
+trial(range(4), code, device=dev)
+assert dev.commands == [1] and dev.cfg == 1
+print("SR_IDLE: 24 orders, 10 fault cases and permanent restore failure passed")

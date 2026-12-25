@@ -74,3 +74,31 @@ GRF_SOC_CON2 bit 0 が1だったサンプル数。first_cfg、last_cfg は最初
 いずれも観測されず、最初と最後はAccess状態。待機の境界で自動自己リフレッシュの
 有効化を確認できなかった。待機中の連続測定ではなく、消費電流への寄与も不明。
 設定変更前に、RK3128での設定反映条件と全CPU・DMAのアクセス制御を確認する。
+
+## 2026-12-26 自動自己リフレッシュを設定する前の確認
+
+[旧版のidle_port](https://github.com/ichinomoto/dm200_debian_kernel/blob/fa1449cb3ee197247c163383a1eb7dcef0bc0698/arch/arm/mach-rockchip/ddr_rk3126.c#L1968-L2010)
+は周辺機器と通電中のVIO、VPU、GPUにバス停止を要求し、確認を待つ。
+旧版の周波数変更ではCPUの待避とSRAM上での実行も行う。参考として
+[RK3308の同系コントローラーの仕様](https://rockchip.fr/Rockchip%20RK3308%20TRM%20V1.1%20Part2.pdf)
+ではAccess中に書けるのはSCFGとSCTLに限られ、Config中は通常のメモリ取引が止まる。
+別SoCの資料なので、RK3128での動作をこれだけで保証できない。
+
+更新した pomera_ddr は、前述のカウンターに次の観測値を加える。
+初版がロード済みなら rmmod してから新しいモジュールをロードする。
+今回の転送先のファイル名は check.ko、モジュール名は pomera_ddr のまま。
+
+- online は区間開始時のCPUマスク。各CPUのアイドル出入りを記録し、
+  CPU0が入った時点で全オンラインCPUのフラグが立っていた回数が all_idle。
+  フラグの初期化時点ですでに待機していたCPUは次の入口まで数えられない。
+- PMU+0x08の電源状態とGRF+0x14cのidle、ackを読む。周辺機器は常に対象で、
+  VIO、VPU、GPUは電源オフなら除く。対象のidleとackが全て立った観測回数が bus_idle。
+  missing は不足したポートの累積ORで、下位から順に周辺機器=1、VIO=2、VPU=4、GPU=8。
+- coincident はCPU0の入口で両条件が重なった観測回数。first_scfg、first_mcfg、
+  first_noc、first_domains は最初のSCFG、MCFG、GRF_SOC_STATUS0、PMU電源状態。
+- 観測は同時刻の保証も、他CPUやDMAの再開を防ぐ効力も持たない。ゼロは未観測を表す。
+  正の値であってもDDRの書き換え許可には使わない。割り込みの禁止、全CPUの待避、
+  バス停止の要求と応答確認、SRAM内で完結する復帰経路を別途検証する必要がある。
+
+PCでは `kernel/f2c/test.sh` で電源状態8通り、idleとack各16通りの組み合わせと
+模擬トレースを検査する。実機のDDR、PMU、GRFに書き込む機能は含まない。

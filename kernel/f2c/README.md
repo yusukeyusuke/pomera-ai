@@ -28,3 +28,38 @@ lp_trig はビット6〜4。通常起動時の瞬間値だけではサスペン�
   [Rockchip 4.4版](https://github.com/rockchip-linux/kernel/blob/develop-4.4/drivers/devfreq/rockchip_dmc.c#L2209-L2245)はファームウェアとの共有メモリとSMCを使う。F2-Bでの利用可否は未確認。
 - [今回のARMカーネル](https://github.com/ichinomoto/linux/blob/949ac8dac477f27f4ce4c8b85981f7296f12f64b/arch/arm/mm/mmap.c#L158-L175)の通常のreadはRAM先頭より下を拒否する。
   実機でもodは不正なアドレスで失敗した。読み取り専用のmmapで32ビット単位の値を読む。
+
+## 2026-12-26 実機の起動中の値とs2idle観測
+
+試験用F2-Bでの報告は MCFG1=0、STAT=3。読み取り時点ではSR_IDLE=0でAccess状態。
+F2-Bのボード定義に rk3128-dmc はなく、追加したSRAM待機処理にもDDR設定の変更はない。
+この結果だけでは待機中に設定が変わる可能性は排除できない。
+
+[RK3128 TRM 第5章](https://rockchip.fr/RK312X%20TRM/chapter-05-general-register-file%28grf%29.pdf)
+のGRF_SOC_CON2（0x148）bit 0も確認する。1ならハードウェアの低電力要求を拒否する。
+0でも低電力状態への移行を保証しない。[旧ドライバー](https://github.com/ichinomoto/dm200_debian_kernel/blob/fa1449cb3ee197247c163383a1eb7dcef0bc0698/arch/arm/mach-rockchip/ddr_rk3126.c#L895-L963)
+では設定変更前に自動待機を抑止し、コントローラーをConfig状態に移す。
+通常稼働中のMCFG1の直接変更は試していない。
+
+### 試験用モジュール
+
+PCでF2-Bビルド後に `kernel/f2c/build.sh` を実行する。
+出力の .kernel-build/f2c/pomera_ddr.ko は対応するF2-B試験機だけに転送する。
+未保存の作業を保存し、端末でモジュールを置いたディレクトリから実行する。
+
+```sh
+sudo insmod ./pomera_ddr.ko
+# ふたを閉じて約30秒待ち、開いて復帰する
+sleep-diag
+for f in /sys/module/pomera_ddr/parameters/*; do echo "${f##*/}=$(cat "$f")"; done
+sudo rmmod pomera_ddr
+```
+
+標準のトレースポイントで machine_suspend のs2idle区間を検出し、CPU0のアイドル入口・出口で
+PCTLとGRFを読み取る。タイマーを追加せず、ハードウェアに書き込まない。
+数値は読み込み後の累計。windows は区間数、entries と exits は入口・出口の観測数。
+sr_nonzero は SR_IDLE が非ゼロ、low_power は STAT下位3ビットが5、denied は
+GRF_SOC_CON2 bit 0 が1だったサンプル数。first_cfg、last_cfg は最初と最後のMCFG1。
+観測数がゼロなら判定不可。入口と出口の間の状態は測れず、読み取り自体も動作に影響する。
+低電力状態の滞在時間や自己リフレッシュの成立はこの測定だけでは判定できない。
+外部モジュールのためロードするとカーネルに外部モジュール使用フラグが残る。再起動で解除される。

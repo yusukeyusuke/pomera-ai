@@ -1,0 +1,14 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/../.."
+root=$PWD/.kernel-build
+out=$root/f2c
+u=$root/tools/usr
+if [[ -x $u/bin/arm-linux-gnueabihf-gcc ]]; then
+    export LD_LIBRARY_PATH=$u/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+    export PATH=$u/bin:$PATH
+fi
+mkdir -p "$out"
+cp kernel/f2c/{Makefile,pomera_ddr.c} "$out/"
+make -C "$root/f2b" M="$out" ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- modules
+test "$(modinfo -F vermagic "$out/pomera_ddr.ko" | cut -d' ' -f1)" = 6.18.63-g949ac8dac477-f2b

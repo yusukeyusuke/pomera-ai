@@ -1,0 +1,13 @@
+--- a/arch/arm/boot/dts/rockchip/rk3128-pomera-dm250.dts
++++ b/arch/arm/boot/dts/rockchip/rk3128-pomera-dm250.dts
+@@ -8,0 +9,8 @@
++&imem {
++	pomera_wfi: sram-section@1000 {
++		reg = <0x1000 0x1000>;
++		label = "pomera-wfi";
++		protect-exec;
++	};
++};
++
+@@ -11,0 +20 @@
++	pomera,wfi-sram = <&pomera_wfi>;

@@ -1,8 +1,10 @@
 #!/bin/bash
 set -euo pipefail
-cd "$(dirname "$0")/../.kernel-build/f2a"
+variant=${1:-f2a}
+case $variant in f2a|f2b) ;; *) exit 2 ;; esac
+cd "$(dirname "$0")/../.kernel-build/$variant"
 release=$(cat include/config/kernel.release)
-[[ $release == 6.18.63-g949ac8dac477-f2a ]]
+[[ $release == 6.18.63-g949ac8dac477-$variant ]]
 dtb=arch/arm/boot/dts/rockchip/rk3128-pomera-dm250.dtb
 image=arch/arm/boot/zImage
 scripts/dtc/dtc -q -I dtb -O dts "$dtb" > dm250-check.dts
@@ -32,4 +34,9 @@ for name in modules:
     check(b"vermagic=" + release.encode() + b" " in ko.read_bytes(), ko)
 print(f"{release}: {len(modules)} modules")
 PY
+if [[ $variant == f2b ]]; then
+    python3 ../../kernel/f2b/verify.py
+else
+    ! grep -q 'pomera,wfi-sram' dm250-check.dts || exit 1
+fi
 sha256sum "$image" "$dtb" .config
